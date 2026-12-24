@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Lock, Mail, ArrowRight, ShieldCheck, Sparkles } from 'lucide-react';
+import { Lock, Mail, ArrowRight, ShieldCheck, Sparkles, Eye, EyeOff } from 'lucide-react';
 import { BrandLogo } from '../../user/components/BrandLogo';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { useToast } from '../context/ToastContext';
@@ -24,6 +24,7 @@ export const AdminLoginPage = () => {
   // Pre-filled with the seeded development account only in dev builds
   const [identifier, setIdentifier] = useState(import.meta.env.DEV ? 'admin@sundhamatamobile.com' : '');
   const [password, setPassword] = useState(import.meta.env.DEV ? 'Admin@123' : '');
+  const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -159,7 +160,7 @@ export const AdminLoginPage = () => {
                 </span>
                 <input
                   id="password-input"
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => {
                     setPassword(e.target.value);
@@ -168,6 +169,15 @@ export const AdminLoginPage = () => {
                   placeholder="••••••••"
                   className="w-full px-2.5 py-2.5 text-xs text-stone-900 font-semibold placeholder:text-stone-300 focus:outline-hidden font-mono"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  title={showPassword ? 'Hide password' : 'Show password'}
+                  className="pr-3 pl-1 text-stone-400 hover:text-stone-700 transition-colors cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 

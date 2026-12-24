@@ -137,7 +137,11 @@ const CouponSheet = ({ coupon, onClose, title }) => {
               </p>
             )}
             <p>One-time use • Only for your registered mobile number</p>
-            {coupon.campaignCode && <p className="font-mono text-[10px] text-stone-400">Ref {coupon.code}</p>}
+            {coupon.campaignCode && (
+              <p className="font-mono text-[11px] font-semibold text-stone-600">
+                Scan code: {coupon.code}
+              </p>
+            )}
           </div>
 
           {coupon.status === 'active' && (

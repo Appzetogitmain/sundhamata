@@ -20,8 +20,9 @@ export const createAuthRouter = (limiters) => {
   router.post('/customer/register', limiters.otpSend, validate({ body: registerCustomerSchema }), customerAuth.register);
   router.post('/customer/verify-otp', limiters.otpVerify, validate({ body: verifyOtpSchema }), customerAuth.verifyOtp);
 
-  // Admin: email/mobile + password
-  router.post('/admin/login', limiters.adminLogin, validate({ body: adminLoginSchema }), adminAuth.login);
+  // Admin: email/mobile + password (rate limiting temporarily commented out)
+  // router.post('/admin/login', limiters.adminLogin, validate({ body: adminLoginSchema }), adminAuth.login);
+  router.post('/admin/login', validate({ body: adminLoginSchema }), adminAuth.login);
   router.post('/admin/logout', requireAdminAuth, adminAuth.logout);
 
   return router;

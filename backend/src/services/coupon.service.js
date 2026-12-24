@@ -194,9 +194,12 @@ const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const randomBlock = () => Array.from({ length: 4 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');
 export const generateCode = () => `SM-${randomBlock()}-${randomBlock()}`;
 
+/** "sm 7kq2xh4p", "SM7KQ2XH4P", a scanned QR … → "SM7KQ2XH4P" (raw uppercase alphanumeric) */
+export const compactCouponCode = (input) => String(input ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
 /** "sm 7kq2xh4p", "SM7KQ2XH4P", a scanned QR … → "SM-7KQ2-XH4P"; "welcome6d" → "WELCOME6D" */
 export const normalizeCouponCode = (input) => {
-  const compact = String(input ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const compact = compactCouponCode(input);
   if (/^SM[A-Z0-9]{8}$/.test(compact)) return `SM-${compact.slice(2, 6)}-${compact.slice(6)}`;
   return compact;
 };
@@ -472,9 +475,21 @@ const countOfferUse = async (offerId, step, { session, onRollback }) => {
  * customer by itself; a voucher code from the poster ("WELCOME6D") or an offer code
  * ("DIWALI500") needs the customer (registered mobile) and finds that customer's coupon.
  */
+const welcomeVoucherCodeSet = async () => {
+  const settings = await getSettings();
+  const v = welcomeVouchersOf(settings);
+  const codes = new Set();
+  if (v.enabled) {
+    if (v.glass.value > 0 && v.glass.code) codes.add(compactCouponCode(v.glass.code));
+    if (v.accessories.amount > 0 && v.accessories.code) codes.add(compactCouponCode(v.accessories.code));
+  }
+  return codes;
+};
+
 const findCoupon = async (rawCode, customerId, session = null) => {
-  const code = normalizeCouponCode(rawCode);
-  const personal = await Coupon.findOne({ code }).session(session).lean();
+  const personalCode = normalizeCouponCode(rawCode);
+  const code = compactCouponCode(rawCode);
+  const personal = await Coupon.findOne({ code: personalCode }).session(session).lean();
   if (personal) {
     if (personal.offerId && personal.status === COUPON_STATUSES.ACTIVE) {
       const offer = await Offer.findById(personal.offerId).session(session).lean();
@@ -490,7 +505,8 @@ const findCoupon = async (rawCode, customerId, session = null) => {
     return offerCouponFor(offer, customerId, { session });
   }
 
-  const campaignExists = await Coupon.exists({ campaignCode: code }).session(session);
+  const campaignExists =
+    (await Coupon.exists({ campaignCode: code }).session(session)) || (await welcomeVoucherCodeSet()).has(code);
   if (!campaignExists) return null;
   if (!customerId) {
     throw couponProblem(`Select the customer first: ${code} works with their registered mobile number`);
@@ -518,8 +534,9 @@ const adminCustomerSummary = (c) => ({
  * An offer for everyone can be checked before choosing the customer (`customer: null`).
  */
 export const lookupCouponForAdmin = async (rawCode, { customerId } = {}) => {
-  const code = normalizeCouponCode(rawCode);
-  if (!customerId && !(await Coupon.exists({ code }))) {
+  const personalCode = normalizeCouponCode(rawCode);
+  const code = compactCouponCode(rawCode);
+  if (!customerId && !(await Coupon.exists({ code: personalCode }))) {
     const offer = await Offer.findOne({ code }).lean();
     if (offer && ['all', 'first_purchase'].includes(offer.audience)) {
       const reason = offerClosedReason(offer);
@@ -528,7 +545,7 @@ export const lookupCouponForAdmin = async (rawCode, { customerId } = {}) => {
     }
   }
 
-  const found = await findCoupon(code, customerId);
+  const found = await findCoupon(rawCode, customerId);
   if (!found) throw ApiError.notFound('No voucher found with this code');
   const customer = await Customer.findById(found.customerId).lean();
   if (!customer) throw ApiError.notFound('Customer not found');
@@ -670,18 +687,23 @@ const scanResult = async (coupon) => {
  * (minimum amount) are checked against it, and the discount it gives is worked out and kept.
  */
 export const redeemCouponDirectly = async (rawCode, amount, admin) => {
-  const code = normalizeCouponCode(rawCode);
-  if (!(await Coupon.exists({ code }))) {
-    if ((await Offer.exists({ code })) || (await Coupon.exists({ campaignCode: code }))) {
+  const personalCode = normalizeCouponCode(rawCode);
+  const code = compactCouponCode(rawCode);
+  if (!(await Coupon.exists({ code: personalCode }))) {
+    if (
+      (await Offer.exists({ code })) ||
+      (await Coupon.exists({ campaignCode: code })) ||
+      (await welcomeVoucherCodeSet()).has(code)
+    ) {
       throw couponProblem(
-        `${code} is a shared code, not a customer's own coupon. Scan the QR in the customer's app (My Coupons), or apply ${code} on Add Sale.`
+        `${code} is a shared code, not a customer's own coupon. Scan the QR (or type the Ref SM-… code) in the customer's app (My Coupons), or apply ${code} on Add Sale.`
       );
     }
     throw ApiError.notFound('No voucher found with this code');
   }
 
   const redeemed = await runAtomic(async (ctx) => {
-    const coupon = await findCoupon(code, null, ctx.session);
+    const coupon = await findCoupon(personalCode, null, ctx.session);
     const reason = unusableReason(coupon);
     if (reason) throw couponProblem(reason);
     const discount = discountForAmount(coupon, amount);

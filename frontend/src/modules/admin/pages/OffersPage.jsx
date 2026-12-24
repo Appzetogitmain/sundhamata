@@ -171,23 +171,34 @@ const OfferForm = ({ initial, onClose, onSaved }) => {
     }
   };
 
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-3 sm:p-4 bg-stone-900/50 backdrop-blur-xs overflow-y-auto" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-stone-900/50 backdrop-blur-xs overflow-hidden"
+      onClick={onClose}
+    >
       <form
         onSubmit={submit}
         onClick={(e) => e.stopPropagation()}
         noValidate
-        className="w-full max-w-3xl bg-white rounded-xl border border-stone-200 shadow-xl text-xs my-4"
+        className="w-full max-w-3xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col bg-white rounded-xl border border-stone-200 shadow-xl text-xs overflow-hidden"
         aria-label={initial ? 'Edit coupon' : 'Create coupon'}
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-stone-100">
+        <div className="shrink-0 flex items-center justify-between px-5 py-3.5 border-b border-stone-100">
           <h3 className="text-sm font-semibold text-stone-900">{initial ? `Edit ${initial.code}` : 'Create Coupon'}</h3>
           <button type="button" onClick={onClose} className="p-1 text-stone-400 hover:text-stone-700 cursor-pointer" aria-label="Close">
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="grid md:grid-cols-[1fr_240px] gap-5 p-5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain grid md:grid-cols-[1fr_240px] gap-5 p-5">
           <div className="space-y-5">
             {/* Code & name */}
             <section className="grid grid-cols-2 gap-3">
@@ -323,7 +334,7 @@ const OfferForm = ({ initial, onClose, onSaved }) => {
           </div>
 
           {/* Live preview */}
-          <aside className="md:sticky md:top-4 self-start space-y-2">
+          <aside className="md:sticky md:top-0 self-start space-y-2">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-500">Preview</span>
             <div className="rounded-xl border border-brand-200 bg-white overflow-hidden shadow-2xs">
               <div className="bg-gradient-to-r from-brand-600 to-brand-500 px-3.5 py-2 text-white flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider">
@@ -356,7 +367,7 @@ const OfferForm = ({ initial, onClose, onSaved }) => {
           </aside>
         </div>
 
-        <div className="flex justify-end gap-2 px-5 py-3.5 border-t border-stone-100">
+        <div className="shrink-0 flex justify-end gap-2 px-5 py-3.5 border-t border-stone-100 bg-white">
           <button type="button" onClick={onClose} className="py-2 px-3.5 rounded-lg border border-stone-300 text-stone-700 font-medium hover:bg-stone-50 cursor-pointer">
             Cancel
           </button>

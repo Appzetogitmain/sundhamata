@@ -38,7 +38,7 @@ export const ScanCouponPage = () => {
       const found = await adminCouponService.lookup(code);
       if (found.coupon.issuedOnBill || !found.customer) {
         setError(
-          `${found.coupon.code} is a shared offer code, not a customer's own coupon. Ask the customer to open My Coupons in the app and show the QR, or apply it on Add Sale.`
+          `${found.coupon.code} is a shared offer code, not a customer's own coupon. Scan the QR (or type the Ref SM-… code) from My Coupons in the customer's app, or apply it on Add Sale.`
         );
       } else {
         setResult(found);
@@ -216,7 +216,7 @@ export const ScanCouponPage = () => {
                 {coupon.title && <p className="text-sm text-stone-600">{describeDiscount(coupon.discount)}</p>}
                 {minimum && <p className="text-xs text-amber-700 mt-0.5 first-letter:uppercase">Only {minimum}</p>}
                 <p className="text-[11px] text-stone-400 mt-1 font-mono">
-                  {coupon.code} · {coupon.status === 'active' ? `valid till ${formatDate(coupon.expiresAt)}` : `expires ${formatDate(coupon.expiresAt)}`}
+                  {coupon.campaignCode ? `${coupon.campaignCode} (${coupon.code})` : coupon.code} · {coupon.status === 'active' ? `valid till ${formatDate(coupon.expiresAt)}` : `expires ${formatDate(coupon.expiresAt)}`}
                 </p>
               </div>
             </div>

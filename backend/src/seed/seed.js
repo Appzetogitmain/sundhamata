@@ -33,6 +33,15 @@ const ADMIN = {
   role: 'admin',
 };
 
+const EXTRA_ADMINS = [
+  {
+    name: 'Admin',
+    email: 'admin@admin.com',
+    password: 'Admin!@#123',
+    role: 'admin',
+  },
+];
+
 const STORE = {
   storeName: 'Sundhamata Mobile',
   tagline: 'Smart Phones Smart People',
@@ -74,20 +83,20 @@ const EVENTS = [
   { kind: 'purchase', mobile: '+919823456789', at: '2026-09-22T12:25:00+05:30', invoiceNumber: 'SM-2026-001240', category: 'accessories', product: { name: 'Apple AirPods Pro 2', color: 'White', serialNumber: 'H9KL2PX0QW' }, payment: { method: 'UPI', status: 'Pending' }, pricing: { purchaseAmount: 24900, discount: 0 } },
 ];
 
-const seedAdmin = async () => {
-  const existing = await Admin.findOne({ email: ADMIN.email });
+const seedAdmin = async (account = ADMIN) => {
+  const existing = await Admin.findOne({ email: account.email });
   if (existing) {
-    logger.info({ email: ADMIN.email }, 'Seed admin already exists (password left unchanged)');
+    logger.info({ email: account.email }, 'Seed admin already exists (password left unchanged)');
     return existing;
   }
   const admin = await Admin.create({
-    name: ADMIN.name,
-    email: ADMIN.email,
-    mobile: ADMIN.mobile,
-    role: ADMIN.role,
-    passwordHash: await hashPassword(ADMIN.password),
+    name: account.name,
+    email: account.email,
+    ...(account.mobile ? { mobile: account.mobile } : {}),
+    role: account.role,
+    passwordHash: await hashPassword(account.password),
   });
-  logger.info({ email: ADMIN.email }, 'Seed admin created');
+  logger.info({ email: account.email }, 'Seed admin created');
   return admin;
 };
 
@@ -162,7 +171,10 @@ const main = async () => {
   await connectDatabase(env.MONGODB_URI);
   await Promise.all([Admin, Customer, Purchase, LoyaltyTransaction, StoreSettings].map((model) => model.init()));
 
-  const admin = await seedAdmin();
+  const admin = await seedAdmin(ADMIN);
+  for (const extra of EXTRA_ADMINS) {
+    await seedAdmin(extra);
+  }
   await seedStoreSettings();
   const customers = await seedCustomers(admin);
   const created = await seedEvents(admin, customers);
