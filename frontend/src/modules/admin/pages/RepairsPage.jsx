@@ -1,0 +1,594 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  CheckCircle2,
+  ClipboardList,
+  Plus,
+  Receipt,
+  Search,
+  Smartphone,
+  Wrench,
+  X,
+} from 'lucide-react';
+import { adminRepairService, REPAIR_STATUS_META } from '../../../services/adminRepairService';
+import { adminStaffService } from '../../../services/adminStaffService';
+import { customerService } from '../../../services/customerService';
+import { formatDate, formatINR } from '../../../utils/formatters';
+import { useToast } from '../context/ToastContext';
+
+const TABS = [
+  { id: 'active', label: 'Active' },
+  { id: 'received', label: 'Received' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'repairing', label: 'Repairing' },
+  { id: 'ready', label: 'Ready' },
+  { id: 'delivered', label: 'Delivered' },
+  { id: 'all', label: 'All' },
+];
+
+const EMPTY_FORM = {
+  customerId: '',
+  customerLabel: '',
+  deviceType: 'mobile',
+  brand: '',
+  model: '',
+  imei: '',
+  color: '',
+  condition: '',
+  passcodeNote: '',
+  accessories: '',
+  problem: '',
+  details: '',
+  assignedTechnician: '',
+  estimateAmount: '',
+  expectedDate: '',
+  advancePaid: '',
+  notes: '',
+};
+
+const CreateJobModal = ({ onClose, onCreated }) => {
+  const { showSuccess, showError } = useToast();
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [custQuery, setCustQuery] = useState('');
+  const [custResults, setCustResults] = useState([]);
+  const [technicians, setTechnicians] = useState([]);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    adminStaffService.listTechnicians().then(setTechnicians).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    const q = custQuery.trim();
+    if (q.length < 2 || form.customerId) {
+      setCustResults([]);
+      return undefined;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      customerService
+        .searchCustomers(q)
+        .then((list) => {
+          if (active) setCustResults(list);
+        })
+        .catch(() => {});
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [custQuery, form.customerId]);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    if (!form.customerId) {
+      showError('Customer Required', 'Please select a customer');
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        customerId: form.customerId,
+        device: {
+          type: form.deviceType,
+          brand: form.brand.trim(),
+          model: form.model.trim(),
+          ...(form.imei.trim() ? { imei: form.imei.trim() } : {}),
+          ...(form.color.trim() ? { color: form.color.trim() } : {}),
+          ...(form.condition.trim() ? { condition: form.condition.trim() } : {}),
+          ...(form.passcodeNote.trim() ? { passcodeNote: form.passcodeNote.trim() } : {}),
+          accessories: form.accessories
+            .split(',')
+            .map((a) => a.trim())
+            .filter(Boolean),
+        },
+        issue: {
+          problem: form.problem.trim(),
+          ...(form.details.trim() ? { details: form.details.trim() } : {}),
+        },
+        ...(form.assignedTechnician.trim() ? { assignedTechnician: form.assignedTechnician.trim() } : {}),
+        estimate: {
+          amount: form.estimateAmount !== '' ? Number(form.estimateAmount) : null,
+          expectedDate: form.expectedDate || null,
+        },
+        advancePaid: form.advancePaid !== '' ? Number(form.advancePaid) : 0,
+        ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
+      };
+      const created = await adminRepairService.create(payload);
+      showSuccess('Job Card Created', `Job card ${created.jobCode} created.`);
+      onCreated(created);
+    } catch (err) {
+      showError('Error', err.message || 'Could not create job card');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 backdrop-blur-[1px] p-4">
+      <div className="bg-white rounded-2xl border border-stone-200 shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-stone-900">New Repair Job Card</h2>
+            <p className="text-xs text-stone-500">Receive a device for diagnosis and repair</p>
+          </div>
+          <button type="button" onClick={onClose} className="p-1.5 rounded-lg text-stone-400 hover:text-stone-700 hover:bg-stone-100 cursor-pointer">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={submit} className="p-5 space-y-4 overflow-y-auto text-xs">
+          {/* Customer picker */}
+          <div className="space-y-1 relative">
+            <label className="font-medium text-stone-700">Customer *</label>
+            {form.customerId ? (
+              <div className="flex items-center justify-between px-3 py-2 rounded-lg border border-brand-200 bg-brand-50/50">
+                <span className="font-medium text-stone-900">{form.customerLabel}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm((f) => ({ ...f, customerId: '', customerLabel: '' }));
+                    setCustQuery('');
+                  }}
+                  className="text-brand-700 hover:underline font-medium cursor-pointer"
+                >
+                  Change
+                </button>
+              </div>
+            ) : (
+              <>
+                <input
+                  type="text"
+                  value={custQuery}
+                  onChange={(e) => setCustQuery(e.target.value)}
+                  placeholder="Search existing customer by name or 10-digit mobile..."
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                />
+                {custResults.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-lg shadow-lg z-20 max-h-48 overflow-y-auto">
+                    {custResults.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setForm((f) => ({ ...f, customerId: c.id, customerLabel: `${c.name} (${c.mobile})` }));
+                          setCustResults([]);
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between cursor-pointer border-b border-stone-100 last:border-0"
+                      >
+                        <span className="font-medium text-stone-900">{c.name}</span>
+                        <span className="text-stone-500">{c.mobile}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Device Type</label>
+              <select
+                value={form.deviceType}
+                onChange={(e) => setForm((f) => ({ ...f, deviceType: e.target.value }))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+              >
+                <option value="mobile">Mobile</option>
+                <option value="tablet">Tablet</option>
+                <option value="computer">Computer / Laptop</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Brand *</label>
+              <input
+                required
+                value={form.brand}
+                onChange={(e) => setForm((f) => ({ ...f, brand: e.target.value }))}
+                placeholder="e.g. Samsung, Apple"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Model *</label>
+              <input
+                required
+                value={form.model}
+                onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))}
+                placeholder="e.g. Galaxy S23"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">IMEI (15 digits, optional)</label>
+              <input
+                value={form.imei}
+                onChange={(e) => setForm((f) => ({ ...f, imei: e.target.value }))}
+                placeholder="356789012345678"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Color</label>
+              <input
+                value={form.color}
+                onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
+                placeholder="e.g. Phantom Black"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Unlock / Pattern Note</label>
+              <input
+                value={form.passcodeNote}
+                onChange={(e) => setForm((f) => ({ ...f, passcodeNote: e.target.value }))}
+                placeholder="Staff-only"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Device Condition</label>
+              <input
+                value={form.condition}
+                onChange={(e) => setForm((f) => ({ ...f, condition: e.target.value }))}
+                placeholder="e.g. Scratches on back, cracked display"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Accessories Received (comma-separated)</label>
+              <input
+                value={form.accessories}
+                onChange={(e) => setForm((f) => ({ ...f, accessories: e.target.value }))}
+                placeholder="e.g. SIM tray, back cover, charger"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="font-medium text-stone-700">Problem / Issue *</label>
+            <input
+              required
+              value={form.problem}
+              onChange={(e) => setForm((f) => ({ ...f, problem: e.target.value }))}
+              placeholder="e.g. Display not turning on / Charging port loose"
+              className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+            />
+          </div>
+
+          <div className="grid sm:grid-cols-4 gap-3">
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Technician</label>
+              <input
+                list="repair-technicians-list"
+                value={form.assignedTechnician}
+                onChange={(e) => setForm((f) => ({ ...f, assignedTechnician: e.target.value }))}
+                placeholder="Pick or type name"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+              <datalist id="repair-technicians-list">
+                {technicians.map((t) => (
+                  <option key={t.id} value={t.name}>{t.roleLabel}</option>
+                ))}
+              </datalist>
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Estimate (₹)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.estimateAmount}
+                onChange={(e) => setForm((f) => ({ ...f, estimateAmount: e.target.value }))}
+                placeholder="0"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Advance Paid (₹)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.advancePaid}
+                onChange={(e) => setForm((f) => ({ ...f, advancePaid: e.target.value }))}
+                placeholder="0"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Expected Date</label>
+              <input
+                type="date"
+                value={form.expectedDate}
+                onChange={(e) => setForm((f) => ({ ...f, expectedDate: e.target.value }))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="font-medium text-stone-700">Internal Notes</label>
+            <textarea
+              rows={2}
+              value={form.notes}
+              onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+              placeholder="Any extra intake instructions..."
+              className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+            />
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2 border-t border-stone-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg border border-stone-300 text-stone-700 font-medium hover:bg-stone-50 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700 disabled:opacity-50 cursor-pointer"
+            >
+              {saving ? 'Creating...' : 'Create Job Card'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+export const RepairsPage = () => {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const { showError } = useToast();
+  const [status, setStatus] = useState(() => (searchParams.get('search') ? 'all' : 'active'));
+  const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
+  const [items, setItems] = useState([]);
+  const [counts, setCounts] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [showCreate, setShowCreate] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await adminRepairService.list({
+        status,
+        search: search.trim() || undefined,
+        limit: 50,
+      });
+      setItems(data.items ?? []);
+      setCounts(data.counts ?? {});
+    } catch (err) {
+      showError('Error', err.message || 'Could not load repair jobs');
+    } finally {
+      setLoading(false);
+    }
+  }, [status, search, showError]);
+
+  useEffect(() => {
+    const timer = setTimeout(load, search ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [load, search]);
+
+  const kpis = [
+    { label: 'Active Job Cards', value: counts.active ?? 0, icon: ClipboardList, tone: 'text-sky-700 bg-sky-50 border-sky-200' },
+    { label: 'Approved', value: counts.approved ?? 0, icon: Smartphone, tone: 'text-indigo-700 bg-indigo-50 border-indigo-200' },
+    { label: 'Repairing', value: counts.repairing ?? 0, icon: Wrench, tone: 'text-amber-700 bg-amber-50 border-amber-200' },
+    { label: 'Ready for Pickup', value: counts.ready ?? 0, icon: CheckCircle2, tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
+  ];
+
+  return (
+    <div className="space-y-5 max-w-7xl mx-auto">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-200/80">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-semibold text-stone-900 tracking-tight">
+            Repairing & Service
+          </h1>
+          <p className="text-xs text-stone-500 mt-0.5">
+            Track repair job cards, diagnostics, parts, and generate final bills directly through Sales.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowCreate(true)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 shadow-2xs cursor-pointer self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" />
+          New Job Card
+        </button>
+      </div>
+
+      {/* KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {kpis.map((kpi) => {
+          const Icon = kpi.icon;
+          return (
+            <div key={kpi.label} className="bg-white rounded-xl border border-stone-200/80 p-4 flex items-center justify-between shadow-2xs">
+              <div>
+                <p className="text-[11px] font-medium text-stone-500">{kpi.label}</p>
+                <p className="text-2xl font-semibold text-stone-900 tabular-nums mt-0.5">{kpi.value}</p>
+              </div>
+              <div className={`w-9 h-9 rounded-lg border flex items-center justify-center ${kpi.tone}`}>
+                <Icon className="w-4 h-4" />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Filters */}
+      <div className="bg-white rounded-xl border border-stone-200/80 shadow-2xs overflow-hidden">
+        <div className="p-3 border-b border-stone-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-1.5">
+            {TABS.map((tab) => {
+              const active = status === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatus(tab.id)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                    active ? 'bg-stone-900 text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                  }`}
+                >
+                  {tab.label}
+                  {counts[tab.id] !== undefined ? ` (${counts[tab.id]})` : ''}
+                </button>
+              );
+            })}
+          </div>
+          <div className="relative w-full md:w-72">
+            <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search REP-001, customer, IMEI..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          {loading ? (
+            <div className="p-8 text-center text-xs text-stone-500">Loading repair job cards...</div>
+          ) : items.length === 0 ? (
+            <div className="p-10 text-center space-y-2">
+              <Wrench className="w-7 h-7 text-stone-300 mx-auto" />
+              <p className="text-sm font-medium text-stone-700">No repair job cards found</p>
+              <p className="text-xs text-stone-500">Create a new job card or convert a service lead from Leads.</p>
+            </div>
+          ) : (
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-stone-100 bg-stone-50/70 text-[10.5px] uppercase tracking-wider text-stone-500">
+                  <th className="py-2.5 px-4 font-semibold">Job #</th>
+                  <th className="py-2.5 px-4 font-semibold">Customer</th>
+                  <th className="py-2.5 px-4 font-semibold">Device & Issue</th>
+                  <th className="py-2.5 px-4 font-semibold">Technician</th>
+                  <th className="py-2.5 px-4 font-semibold">Status</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Amount / Due</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Billing</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-stone-100">
+                {items.map((job) => {
+                  const meta = REPAIR_STATUS_META[job.status] ?? REPAIR_STATUS_META.received;
+                  const amount = job.totals.totalAmount > 0 ? job.totals.totalAmount : job.estimate.amount ?? 0;
+                  return (
+                    <tr key={job.id} className="hover:bg-stone-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <Link to={`/admin/services/${job.id}`} className="font-semibold text-brand-700 hover:underline">
+                          {job.jobCode}
+                        </Link>
+                        <p className="text-[10.5px] text-stone-400">{formatDate(job.createdAt)}</p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-medium text-stone-900">{job.customer?.name ?? '—'}</p>
+                        <p className="text-[10.5px] text-stone-500">{job.customer?.mobile ?? ''}</p>
+                      </td>
+                      <td className="py-3 px-4">
+                        <p className="font-medium text-stone-900">
+                          {job.device.brand} {job.device.model}
+                        </p>
+                        <p className="text-[10.5px] text-stone-500 line-clamp-1">{job.issue.problem}</p>
+                      </td>
+                      <td className="py-3 px-4">
+                        {job.assignedTechnician ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStatus('all');
+                              setSearch(job.assignedTechnician);
+                            }}
+                            title="Filter jobs by this technician"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200 text-[10.5px] font-semibold hover:bg-violet-100 cursor-pointer"
+                          >
+                            <Wrench className="w-2.5 h-2.5" />
+                            {job.assignedTechnician}
+                          </button>
+                        ) : (
+                          <span className="text-[11px] text-stone-400">Unassigned</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4">
+                        <span className={`inline-flex px-2 py-0.5 rounded-md border text-[10.5px] font-semibold ${meta.color}`}>
+                          {meta.label}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums">
+                        <p className="font-semibold text-stone-900">{formatINR(amount)}</p>
+                        {job.totals.advancePaid > 0 && (
+                          <p className="text-[10.5px] text-stone-500">Adv: {formatINR(job.totals.advancePaid)}</p>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        {job.billing.isBilled ? (
+                          <Link
+                            to={`/admin/purchases/${job.billing.purchaseId}`}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-semibold hover:bg-emerald-100"
+                          >
+                            <Receipt className="w-3 h-3" />
+                            {job.billing.invoiceNumber}
+                          </Link>
+                        ) : (
+                          <Link
+                            to={`/admin/services/${job.id}`}
+                            className="text-[11px] font-semibold text-brand-700 hover:underline"
+                          >
+                            Manage →
+                          </Link>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      {showCreate && (
+        <CreateJobModal
+          onClose={() => setShowCreate(false)}
+          onCreated={(created) => {
+            setShowCreate(false);
+            navigate(`/admin/services/${created.id}`);
+          }}
+        />
+      )}
+    </div>
+  );
+};

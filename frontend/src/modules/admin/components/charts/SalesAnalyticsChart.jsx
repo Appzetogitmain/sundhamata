@@ -16,9 +16,18 @@ export const SalesAnalyticsChart = ({ data = [], height = 220 }) => {
     );
   }
 
-  const maxRaw = Math.max(...data.map((d) => d.value), 10000);
-  const step = maxRaw <= 100000 ? 20000 : Math.ceil(maxRaw / 5 / 10000) * 10000;
-  const maxVal = Math.max(step * 5, 100000);
+  const maxRaw = Math.max(...data.map((d) => d.value), 0);
+  const step =
+    maxRaw <= 0
+      ? 1000
+      : maxRaw <= 5000
+        ? 1000
+        : maxRaw <= 25000
+          ? 5000
+          : maxRaw <= 100000
+            ? 20000
+            : Math.ceil(maxRaw / 5 / 10000) * 10000;
+  const maxVal = step * 5;
   const ticks = [0, 1, 2, 3, 4, 5].map((i) => i * step);
 
   const width = 620;

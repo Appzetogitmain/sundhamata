@@ -13,6 +13,7 @@ import {
   GalleryHorizontal,
   Sparkles,
   BarChart3,
+  UserCog,
   Settings,
   Plus,
   ExternalLink,
@@ -48,8 +49,9 @@ export const AdminSidebar = ({
     { to: '/admin/legal', label: 'Terms & Privacy', icon: FileText },
     { to: '/admin/loyalty', label: 'Loyalty Program', icon: Sparkles },
     { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
-    { to: '/admin/settings', label: 'Settings', icon: Settings },
     ...EXTRA_ADMIN_MODULES.map(({ to, label, icon }) => ({ to, label, icon })),
+    { to: '/admin/staff', label: 'Staff & Permissions', icon: UserCog },
+    { to: '/admin/settings', label: 'Settings', icon: Settings },
   ];
 
   const handleLinkClick = () => {
@@ -141,7 +143,7 @@ export const AdminSidebar = ({
       </div>
 
       {/* Navigation Menu */}
-      <nav className="flex-1 overflow-y-auto px-2 py-1 space-y-1 text-xs">
+      <nav className="flex-1 overflow-y-auto no-scrollbar px-2 py-1 space-y-1 text-xs">
         {navLinks.map((item) => {
           const Icon = item.icon;
           return (

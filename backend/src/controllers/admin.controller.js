@@ -3,10 +3,13 @@ import * as productService from '../services/product.service.js';
 import * as couponService from '../services/coupon.service.js';
 import * as offerService from '../services/offer.service.js';
 import * as analyticsService from '../services/analytics.service.js';
+import * as reportExportService from '../services/reportExport.service.js';
 import * as billService from '../services/bill.service.js';
 import * as productImageService from '../services/productImage.service.js';
 import * as customerService from '../services/customer.service.js';
 import * as inquiryService from '../services/inquiry.service.js';
+import * as repairService from '../services/repair.service.js';
+import * as staffService from '../services/staff.service.js';
 import * as loyaltyService from '../services/loyalty.service.js';
 import * as purchaseService from '../services/purchase.service.js';
 import * as settingsService from '../services/settings.service.js';
@@ -164,6 +167,14 @@ export const getReportSummary = async (_req, res) => {
   sendSuccess(res, { data: await analyticsService.getReportSummary() });
 };
 
+export const exportReportExcel = async (_req, res) => {
+  const { buffer, filename } = await reportExportService.generateReportWorkbook();
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('Content-Length', buffer.length);
+  res.send(buffer);
+};
+
 // ---- Coupons (redeemed while recording a purchase via `couponCode`)
 
 export const lookupCoupon = async (req, res) => {
@@ -318,4 +329,63 @@ export const deleteBanner = async (req, res) => {
 export const reorderBanners = async (req, res) => {
   const { placement, ids } = req.valid.body;
   sendSuccess(res, { data: { banners: await bannerService.reorderBanners(placement, ids, req.admin) }, message: 'Order saved' });
+};
+
+// ---- Repairing & Service job cards -------------------------------------
+
+export const listRepairs = async (req, res) => {
+  sendSuccess(res, { data: await repairService.listRepairJobs(req.valid.query) });
+};
+
+export const getRepair = async (req, res) => {
+  sendSuccess(res, { data: { repair: await repairService.getRepairJob(req.valid.params.id) } });
+};
+
+export const createRepair = async (req, res) => {
+  const repair = await repairService.createRepairJob(req.valid.body, req.admin);
+  sendCreated(res, { data: { repair }, message: 'Repair job card created' });
+};
+
+export const createRepairFromInquiry = async (req, res) => {
+  const repair = await repairService.createRepairJobFromInquiry(req.valid.params.inquiryId, req.admin);
+  sendCreated(res, { data: { repair }, message: 'Job card created from inquiry' });
+};
+
+export const updateRepair = async (req, res) => {
+  const repair = await repairService.updateRepairJob(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: { repair }, message: 'Repair job card updated' });
+};
+
+export const updateRepairStatus = async (req, res) => {
+  const repair = await repairService.updateRepairJobStatus(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: { repair }, message: 'Repair status updated' });
+};
+
+export const deleteRepair = async (req, res) => {
+  const result = await repairService.deleteRepairJob(req.valid.params.id);
+  sendSuccess(res, { data: result, message: 'Repair job card deleted' });
+};
+
+// ---- Staff & Permissions -----------------------------------------------
+
+export const listStaff = async (req, res) => {
+  sendSuccess(res, { data: await staffService.listStaff(req.valid.query) });
+};
+
+export const listStaffRoles = async (_req, res) => {
+  sendSuccess(res, { data: { roles: staffService.getRoleCatalog() } });
+};
+
+export const listTechnicians = async (_req, res) => {
+  sendSuccess(res, { data: { items: await staffService.listTechnicians() } });
+};
+
+export const createStaff = async (req, res) => {
+  const staff = await staffService.createStaff(req.valid.body);
+  sendCreated(res, { data: { staff }, message: 'Staff account created' });
+};
+
+export const updateStaff = async (req, res) => {
+  const staff = await staffService.updateStaff(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: { staff }, message: 'Staff account updated' });
 };

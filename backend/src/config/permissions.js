@@ -1,14 +1,20 @@
 // Central role → permission map. Every admin route declares the permission it needs,
-// so roles can be differentiated later by editing this file only.
+// so roles are managed consistently from this single file.
 
 export const ROLES = Object.freeze({
   ADMIN: 'admin',
   MANAGER: 'manager',
+  CASHIER: 'cashier',
+  SALES: 'sales',
+  TECHNICIAN: 'technician',
 });
 
 export const ROLE_LABELS = Object.freeze({
   [ROLES.ADMIN]: 'Administrator',
   [ROLES.MANAGER]: 'Store Manager',
+  [ROLES.CASHIER]: 'Cashier',
+  [ROLES.SALES]: 'Sales Staff',
+  [ROLES.TECHNICIAN]: 'Technician',
 });
 
 export const PERMISSIONS = Object.freeze({
@@ -24,14 +30,44 @@ export const PERMISSIONS = Object.freeze({
   LOYALTY_ADJUST: 'loyalty:adjust',
   SETTINGS_READ: 'settings:read',
   SETTINGS_WRITE: 'settings:write',
+  STAFF_READ: 'staff:read',
+  STAFF_WRITE: 'staff:write',
 });
 
 const ALL_PERMISSIONS = Object.values(PERMISSIONS);
 
-// Managers currently have the same permissions as admins.
 const ROLE_PERMISSIONS = Object.freeze({
   [ROLES.ADMIN]: new Set(ALL_PERMISSIONS),
   [ROLES.MANAGER]: new Set(ALL_PERMISSIONS),
+  [ROLES.CASHIER]: new Set([
+    PERMISSIONS.DASHBOARD_READ,
+    PERMISSIONS.CUSTOMERS_READ,
+    PERMISSIONS.CUSTOMERS_WRITE,
+    PERMISSIONS.PURCHASES_READ,
+    PERMISSIONS.PURCHASES_WRITE,
+    PERMISSIONS.LOYALTY_READ,
+  ]),
+  [ROLES.SALES]: new Set([
+    PERMISSIONS.DASHBOARD_READ,
+    PERMISSIONS.CUSTOMERS_READ,
+    PERMISSIONS.CUSTOMERS_WRITE,
+    PERMISSIONS.PURCHASES_READ,
+    PERMISSIONS.PURCHASES_WRITE,
+    PERMISSIONS.LOYALTY_READ,
+  ]),
+  [ROLES.TECHNICIAN]: new Set([
+    PERMISSIONS.DASHBOARD_READ,
+    PERMISSIONS.CUSTOMERS_READ,
+    PERMISSIONS.PURCHASES_READ,
+    PERMISSIONS.PURCHASES_WRITE,
+  ]),
 });
 
 export const hasPermission = (role, permission) => ROLE_PERMISSIONS[role]?.has(permission) ?? false;
+
+export const listRoleDefinitions = () =>
+  Object.values(ROLES).map((role) => ({
+    role,
+    label: ROLE_LABELS[role] ?? role,
+    permissions: [...(ROLE_PERMISSIONS[role] ?? [])],
+  }));

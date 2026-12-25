@@ -71,5 +71,9 @@ export const createCustomerRouter = () => {
   // Service inquiry: photo of the problem (raw image body)
   router.post('/inquiries/:id/photo', validate({ params: idParamsSchema }), rawImageUpload, customer.uploadMyInquiryPhoto);
 
+  // Repair tracking (customer's own job cards)
+  router.get('/repairs', customer.listMyRepairs);
+  router.get('/repairs/:id', validate({ params: idParamsSchema }), customer.getMyRepair);
+
   return router;
 };

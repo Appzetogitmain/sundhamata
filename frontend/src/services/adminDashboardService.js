@@ -36,13 +36,20 @@ export const adminDashboardService = {
     return {
       stats: {
         totalCustomers: d.customers.total,
+        totalProducts: d.products?.total ?? 0,
         totalPurchases: d.purchases.total,
         monthSales: d.sales.thisMonth,
         totalSales: d.sales.total,
         pointsIssued: d.loyaltyPointsIssued.total,
+        pointsOutstanding: d.loyaltyPointsIssued.outstanding ?? 0,
       },
-      revenueTrends: byTimeframe(d.revenueTrend),
+      periods: d.periods ?? null,
+      revenueTrends: {
+        '7 Days': (d.dailySalesTrend || []).map((point) => ({ label: point.label, value: point.value })),
+        ...byTimeframe(d.revenueTrend),
+      },
       categoryDistribution: toShare(d.categoryDistribution, CATEGORY_COLORS),
+      topAccessories: d.topAccessories ?? [],
       sparklines: d.sparklines,
       recentPurchases: d.recentPurchases.map(toUiPurchase),
       recentActivity: d.recentActivity,
@@ -60,5 +67,18 @@ export const adminDashboardService = {
       paymentMethodShare: r.paymentMethodShare,
       hourlySales: r.hourlySales.map((h) => ({ label: h.label, value: h.value, highlight: topHours.includes(h) })),
     };
+  },
+
+  async exportReportExcel() {
+    const blob = await adminApi.download('/admin/reports/export');
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const today = new Date().toISOString().slice(0, 10);
+    link.download = `sundhamata-sales-report-${today}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
   },
 };

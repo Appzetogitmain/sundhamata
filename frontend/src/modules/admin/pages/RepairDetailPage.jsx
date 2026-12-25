@@ -1,0 +1,811 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowLeft,
+  Check,
+  Plus,
+  Printer,
+  Receipt,
+  Save,
+  Trash2,
+} from 'lucide-react';
+import { adminRepairService, REPAIR_FLOW, REPAIR_STATUS_META } from '../../../services/adminRepairService';
+import { adminProductService } from '../../../services/adminProductService';
+import { adminStaffService } from '../../../services/adminStaffService';
+import { formatDate, formatINR } from '../../../utils/formatters';
+import { useToast } from '../context/ToastContext';
+
+export const RepairDetailPage = () => {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { showSuccess, showError } = useToast();
+
+  const [job, setJob] = useState(null);
+  const [technicians, setTechnicians] = useState([]);
+  const [serviceProducts, setServiceProducts] = useState([]);
+  const [openPartIdx, setOpenPartIdx] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    adminStaffService.listTechnicians().then(setTechnicians).catch(() => {});
+    adminProductService
+      .list({ category: 'service', limit: 100 })
+      .then((res) => setServiceProducts(res.items ?? []))
+      .catch(() => {});
+  }, []);
+  const [saving, setSaving] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [editingDevice, setEditingDevice] = useState(false);
+  const [savingDevice, setSavingDevice] = useState(false);
+  const [deviceForm, setDeviceForm] = useState({
+    brand: '',
+    model: '',
+    imei: '',
+    color: '',
+    condition: '',
+    accessories: '',
+    passcodeNote: '',
+    problem: '',
+    details: '',
+  });
+  const [statusNote, setStatusNote] = useState('');
+
+  // Editable sections
+  const [diagnosis, setDiagnosis] = useState('');
+  const [technician, setTechnician] = useState('');
+  const [estimateAmount, setEstimateAmount] = useState('');
+  const [expectedDate, setExpectedDate] = useState('');
+  const [parts, setParts] = useState([]);
+  const [labourCharge, setLabourCharge] = useState('0');
+  const [advancePaid, setAdvancePaid] = useState('0');
+  const [notes, setNotes] = useState('');
+
+  const hydrate = useCallback((data) => {
+    setJob(data);
+    setDiagnosis(data.issue?.diagnosis ?? '');
+    setTechnician(data.assignedTechnician ?? '');
+    setEstimateAmount(data.estimate?.amount ?? '');
+    setExpectedDate(data.estimate?.expectedDate ? String(data.estimate.expectedDate).slice(0, 10) : '');
+    setParts(data.parts ?? []);
+    setLabourCharge(String(data.totals?.labourCharge ?? 0));
+    setAdvancePaid(String(data.totals?.advancePaid ?? 0));
+    setNotes(data.notes ?? '');
+    const hasSavedDetails = Boolean(
+      data.assignedTechnician ||
+        data.estimate?.amount != null ||
+        data.issue?.diagnosis ||
+        (data.parts && data.parts.length > 0) ||
+        (data.totals?.labourCharge ?? 0) > 0 ||
+        (data.totals?.advancePaid ?? 0) > 0 ||
+        data.notes
+    );
+    setEditingDetails(!hasSavedDetails);
+    setDeviceForm({
+      brand: data.device?.brand ?? '',
+      model: data.device?.model ?? '',
+      imei: data.device?.imei ?? '',
+      color: data.device?.color ?? '',
+      condition: data.device?.condition ?? '',
+      accessories: (data.device?.accessories ?? []).join(', '),
+      passcodeNote: data.device?.passcodeNote ?? '',
+      problem: data.issue?.problem ?? '',
+      details: data.issue?.details ?? '',
+    });
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await adminRepairService.get(id);
+      hydrate(data);
+    } catch (err) {
+      showError('Not Found', err.message || 'Repair job not found');
+    } finally {
+      setLoading(false);
+    }
+  }, [id, hydrate, showError]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const handleSave = async ({ advance = false } = {}) => {
+    setSaving(true);
+    try {
+      const cleanedParts = parts
+        .filter((p) => p.name.trim())
+        .map((p) => ({ name: p.name.trim(), qty: Number(p.qty) || 1, rate: Number(p.rate) || 0 }));
+      let updated = await adminRepairService.update(id, {
+        issue: { diagnosis: diagnosis.trim() || null },
+        assignedTechnician: technician.trim() || null,
+        estimate: {
+          amount: estimateAmount !== '' ? Number(estimateAmount) : null,
+          expectedDate: expectedDate || null,
+        },
+        parts: cleanedParts,
+        labourCharge: Number(labourCharge) || 0,
+        advancePaid: Number(advancePaid) || 0,
+        notes: notes.trim() || null,
+      });
+
+      const idx = REPAIR_FLOW.indexOf(updated.status);
+      const nextStep = advance && idx >= 0 && idx < REPAIR_FLOW.length - 1 ? REPAIR_FLOW[idx + 1] : null;
+      if (nextStep) {
+        updated = await adminRepairService.updateStatus(id, nextStep, statusNote.trim());
+        setStatusNote('');
+      }
+
+      hydrate(updated);
+      setEditingDetails(false);
+      showSuccess(
+        nextStep ? 'Saved & Moved' : 'Saved',
+        nextStep
+          ? `Details saved and moved to ${REPAIR_STATUS_META[nextStep]?.label ?? nextStep}.`
+          : 'Diagnosis, estimate & parts saved.'
+      );
+    } catch (err) {
+      showError('Error', err.message || 'Failed to save changes');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSaveDevice = async () => {
+    if (!deviceForm.brand.trim() || !deviceForm.model.trim() || !deviceForm.problem.trim()) {
+      showError('Missing Fields', 'Brand, Model, and Problem are required.');
+      return;
+    }
+    setSavingDevice(true);
+    try {
+      const updated = await adminRepairService.update(id, {
+        device: {
+          brand: deviceForm.brand.trim(),
+          model: deviceForm.model.trim(),
+          imei: deviceForm.imei.trim() || null,
+          color: deviceForm.color.trim() || null,
+          condition: deviceForm.condition.trim() || null,
+          passcodeNote: deviceForm.passcodeNote.trim() || null,
+          accessories: deviceForm.accessories
+            .split(',')
+            .map((a) => a.trim())
+            .filter(Boolean),
+        },
+        issue: {
+          problem: deviceForm.problem.trim(),
+          details: deviceForm.details.trim() || null,
+        },
+      });
+      hydrate(updated);
+      setEditingDevice(false);
+      showSuccess('Saved', 'Device & issue details updated.');
+    } catch (err) {
+      showError('Error', err.message || 'Could not update device details.');
+    } finally {
+      setSavingDevice(false);
+    }
+  };
+
+  const handleStatusChange = async (nextStatus) => {
+    try {
+      const updated = await adminRepairService.updateStatus(id, nextStatus, statusNote.trim());
+      hydrate(updated);
+      setStatusNote('');
+      showSuccess('Status Updated', `Moved to ${REPAIR_STATUS_META[nextStatus]?.label ?? nextStatus}.`);
+    } catch (err) {
+      showError('Error', err.message || 'Could not update status');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!window.confirm(`Delete job card ${job.jobCode}?`)) return;
+    try {
+      await adminRepairService.remove(id);
+      showSuccess('Deleted', `Deleted ${job.jobCode}.`);
+      navigate('/admin/services');
+    } catch (err) {
+      showError('Error', err.message || 'Could not delete job card');
+    }
+  };
+
+  if (loading) return <div className="p-10 text-center text-xs text-stone-500">Loading job card...</div>;
+  if (!job) return <div className="p-10 text-center text-xs text-stone-500">Repair job not found.</div>;
+
+  const currentIdx = REPAIR_FLOW.indexOf(job.status);
+  const partsTotal = parts.reduce((sum, p) => sum + (Number(p.qty) || 0) * (Number(p.rate) || 0), 0);
+  const grandTotal = partsTotal + (Number(labourCharge) || 0);
+  const balanceDue = Math.max(0, grandTotal - (Number(advancePaid) || 0));
+  const statusMeta = REPAIR_STATUS_META[job.status] ?? REPAIR_STATUS_META.received;
+
+  return (
+    <div className="space-y-5 max-w-6xl mx-auto">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-200/80 print:border-stone-400">
+        <div className="flex items-start gap-3">
+          <Link
+            to="/admin/services"
+            className="p-2 rounded-lg border border-stone-200 bg-white text-stone-600 hover:bg-stone-50 print:hidden"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </Link>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl font-semibold text-stone-900">{job.jobCode}</h1>
+              <span className={`px-2 py-0.5 rounded-md border text-[10.5px] font-semibold ${statusMeta.color}`}>
+                {statusMeta.label}
+              </span>
+              {job.billing.isBilled && (
+                <Link
+                  to={`/admin/purchases/${job.billing.purchaseId}`}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-semibold"
+                >
+                  <Receipt className="w-3 h-3" />
+                  Billed: {job.billing.invoiceNumber}
+                </Link>
+              )}
+            </div>
+            <p className="text-xs text-stone-500 mt-0.5">
+              {job.customer?.name} · {job.customer?.mobile} · Created {formatDate(job.createdAt)}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 print:hidden">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-300 bg-white text-xs font-medium text-stone-700 hover:bg-stone-50 cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            Print Slip
+          </button>
+          {!job.billing.isBilled ? (
+            <button
+              type="button"
+              onClick={() => navigate(`/admin/purchases/new?repairJobId=${job.id}`)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 cursor-pointer"
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              Generate Bill in Sales
+            </button>
+          ) : (
+            <Link
+              to={`/admin/purchases/${job.billing.purchaseId}`}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-stone-900 text-white text-xs font-semibold hover:bg-stone-800"
+            >
+              View Invoice
+            </Link>
+          )}
+          {!job.billing.isBilled && (
+            <button
+              type="button"
+              onClick={handleDelete}
+              className="p-2 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+              title="Delete job card"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Status Stepper */}
+      <div className="bg-white rounded-xl border border-stone-200/80 p-4 space-y-3 shadow-2xs print:hidden">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <p className="text-xs font-semibold text-stone-800">Repair Workflow Status</p>
+          <input
+            type="text"
+            value={statusNote}
+            onChange={(e) => setStatusNote(e.target.value)}
+            placeholder="Optional note when changing status..."
+            className="text-xs px-3 py-1.5 border border-stone-200 rounded-lg w-full sm:w-64 focus:outline-hidden focus:border-brand-600"
+          />
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+          {REPAIR_FLOW.map((step, idx) => {
+            const done = currentIdx >= 0 && idx < currentIdx;
+            const active = step === job.status;
+            return (
+              <button
+                key={step}
+                type="button"
+                onClick={() => handleStatusChange(step)}
+                className={`px-2.5 py-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-brand-600 border-brand-600 text-white'
+                    : done
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                    : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100'
+                }`}
+              >
+                {done && <Check className="w-3 h-3" />}
+                {REPAIR_STATUS_META[step].label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="grid lg:grid-cols-3 gap-5">
+        {/* Left: Device + Diagnosis + Parts/Labour */}
+        <div className="lg:col-span-2 space-y-5">
+          <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-3 shadow-2xs text-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-stone-900">Device & Reported Issue</h2>
+              {!editingDevice ? (
+                <button
+                  type="button"
+                  onClick={() => setEditingDevice(true)}
+                  className="px-2.5 py-1 rounded-lg border border-stone-300 bg-white text-[11px] font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer print:hidden"
+                >
+                  Edit
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hydrate(job);
+                      setEditingDevice(false);
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-stone-300 bg-white text-[11px] font-medium text-stone-600 hover:bg-stone-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingDevice}
+                    onClick={handleSaveDevice}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-600 text-white text-[11px] font-semibold hover:bg-brand-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Save className="w-3 h-3" />
+                    {savingDevice ? 'Saving...' : 'Save'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {editingDevice ? (
+              <div className="space-y-3">
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Brand *</label>
+                    <input
+                      value={deviceForm.brand}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, brand: e.target.value }))}
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Model *</label>
+                    <input
+                      value={deviceForm.model}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, model: e.target.value }))}
+                      placeholder="e.g. Galaxy A54"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">IMEI (15 digits)</label>
+                    <input
+                      value={deviceForm.imei}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, imei: e.target.value }))}
+                      placeholder="356789012345678"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Color</label>
+                    <input
+                      value={deviceForm.color}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, color: e.target.value }))}
+                      placeholder="e.g. Awesome Black"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Condition</label>
+                    <input
+                      value={deviceForm.condition}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, condition: e.target.value }))}
+                      placeholder="e.g. Minor scratches, cracked screen"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Passcode Note (staff-only)</label>
+                    <input
+                      value={deviceForm.passcodeNote}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, passcodeNote: e.target.value }))}
+                      placeholder="PIN / pattern note"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="font-medium text-stone-700">Accessories Received (comma-separated)</label>
+                  <input
+                    value={deviceForm.accessories}
+                    onChange={(e) => setDeviceForm((f) => ({ ...f, accessories: e.target.value }))}
+                    placeholder="e.g. SIM tray, cover, charger"
+                    className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-medium text-stone-700">Problem *</label>
+                  <input
+                    value={deviceForm.problem}
+                    onChange={(e) => setDeviceForm((f) => ({ ...f, problem: e.target.value }))}
+                    className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-medium text-stone-700">Details</label>
+                  <textarea
+                    rows={2}
+                    value={deviceForm.details}
+                    onChange={(e) => setDeviceForm((f) => ({ ...f, details: e.target.value }))}
+                    className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                  />
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div><span className="text-stone-500">Device:</span> <span className="font-medium text-stone-900">{job.device.brand}{job.device.model && job.device.model !== '—' ? ` ${job.device.model}` : ''}</span></div>
+                  <div><span className="text-stone-500">IMEI:</span> <span className="font-medium text-stone-900">{job.device.imei || '—'}</span></div>
+                  <div><span className="text-stone-500">Color:</span> <span className="font-medium text-stone-900">{job.device.color || '—'}</span></div>
+                  <div><span className="text-stone-500">Condition:</span> <span className="font-medium text-stone-900">{job.device.condition || '—'}</span></div>
+                  <div><span className="text-stone-500">Accessories:</span> <span className="font-medium text-stone-900">{job.device.accessories?.length ? job.device.accessories.join(', ') : 'None'}</span></div>
+                  <div className="print:hidden"><span className="text-stone-500">Passcode Note:</span> <span className="font-medium text-stone-900">{job.device.passcodeNote || '—'}</span></div>
+                </div>
+                <div className="pt-2 border-t border-stone-100">
+                  <p className="text-stone-500">Problem:</p>
+                  <p className="font-medium text-stone-900 mt-0.5">{job.issue.problem}</p>
+                  {job.issue.details && <p className="text-stone-600 mt-1">{job.issue.details}</p>}
+                </div>
+              </>
+            )}
+          </div>
+
+          <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-4 shadow-2xs text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-stone-900">Diagnosis, Estimate & Parts</h2>
+                {!editingDetails && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-semibold">
+                    <Check className="w-3 h-3" />
+                    Saved
+                  </span>
+                )}
+              </div>
+              {!editingDetails ? (
+                <button
+                  type="button"
+                  onClick={() => setEditingDetails(true)}
+                  className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-[11px] font-semibold text-stone-700 hover:bg-stone-50 cursor-pointer print:hidden"
+                >
+                  Edit
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5 print:hidden">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hydrate(job);
+                      setEditingDetails(false);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-[11px] font-medium text-stone-600 hover:bg-stone-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSave({ advance: false })}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-brand-600 text-brand-700 bg-white font-semibold hover:bg-brand-50 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {saving ? 'Saving...' : 'Save'}
+                  </button>
+                  {currentIdx >= 0 && currentIdx < REPAIR_FLOW.length - 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleSave({ advance: true })}
+                      disabled={saving}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 text-white font-semibold hover:bg-brand-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      {saving ? 'Saving...' : `Save & Next (${REPAIR_STATUS_META[REPAIR_FLOW[currentIdx + 1]].label})`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {!editingDetails ? (
+              <div className="space-y-3">
+                <div className="grid sm:grid-cols-3 gap-3">
+                  <div>
+                    <span className="text-stone-500 block">Assigned Technician</span>
+                    <span className="font-semibold text-stone-900">{job.assignedTechnician || '—'}</span>
+                  </div>
+                  <div>
+                    <span className="text-stone-500 block">Estimate</span>
+                    <span className="font-semibold text-stone-900 tabular-nums">
+                      {job.estimate?.amount != null ? formatINR(job.estimate.amount) : '—'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-stone-500 block">Expected Delivery</span>
+                    <span className="font-semibold text-stone-900">
+                      {job.estimate?.expectedDate ? formatDate(job.estimate.expectedDate) : '—'}
+                    </span>
+                  </div>
+                </div>
+
+                {job.issue?.diagnosis && (
+                  <div className="pt-2 border-t border-stone-100">
+                    <span className="text-stone-500 block">Diagnosis Notes</span>
+                    <p className="font-medium text-stone-800 mt-0.5 whitespace-pre-line">{job.issue.diagnosis}</p>
+                  </div>
+                )}
+
+                <div className="pt-2 border-t border-stone-100 space-y-1.5">
+                  <span className="font-semibold text-stone-800 block">Spare Parts Used</span>
+                  {job.parts?.length > 0 ? (
+                    <div className="divide-y divide-stone-100 rounded-lg border border-stone-100 overflow-hidden">
+                      {job.parts.map((p, idx) => (
+                        <div key={idx} className="flex items-center justify-between px-3 py-2 bg-stone-50/50">
+                          <span className="font-medium text-stone-900">
+                            {p.name} <span className="text-stone-400 font-normal">× {p.qty}</span>
+                          </span>
+                          <span className="font-semibold text-stone-900 tabular-nums">{formatINR(p.amount)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-stone-400 italic">No spare parts added.</p>
+                  )}
+                </div>
+
+                <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-stone-100">
+                  <div>
+                    <span className="text-stone-500 block">Labour / Service Charge</span>
+                    <span className="font-semibold text-stone-900 tabular-nums">{formatINR(job.totals?.labourCharge ?? 0)}</span>
+                  </div>
+                  <div>
+                    <span className="text-stone-500 block">Advance Paid</span>
+                    <span className="font-semibold text-emerald-700 tabular-nums">{formatINR(job.totals?.advancePaid ?? 0)}</span>
+                  </div>
+                </div>
+
+                {job.notes && (
+                  <div className="pt-2 border-t border-stone-100 print:hidden">
+                    <span className="text-stone-500 block">Internal Notes</span>
+                    <p className="font-medium text-stone-700 mt-0.5 whitespace-pre-line">{job.notes}</p>
+                  </div>
+                )}
+              </div>
+            ) : (
+            <>
+
+            <div className="grid sm:grid-cols-3 gap-3">
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Assigned Technician</label>
+                <input
+                  list="detail-technicians-list"
+                  value={technician}
+                  onChange={(e) => setTechnician(e.target.value)}
+                  placeholder="Pick or type name"
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                />
+                <datalist id="detail-technicians-list">
+                  {technicians.map((t) => (
+                    <option key={t.id} value={t.name}>{t.roleLabel}</option>
+                  ))}
+                </datalist>
+              </div>
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Estimate (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={estimateAmount}
+                  onChange={(e) => setEstimateAmount(e.target.value)}
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Expected Delivery</label>
+                <input
+                  type="date"
+                  value={expectedDate}
+                  onChange={(e) => setExpectedDate(e.target.value)}
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Diagnosis Notes</label>
+              <textarea
+                rows={2}
+                value={diagnosis}
+                onChange={(e) => setDiagnosis(e.target.value)}
+                placeholder="Technician findings..."
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+
+            {/* Spare parts list */}
+            <div className="space-y-2 pt-2 border-t border-stone-100">
+              <div className="flex items-center justify-between">
+                <label className="font-semibold text-stone-800">Spare Parts Used</label>
+                <button
+                  type="button"
+                  onClick={() => setParts((prev) => [...prev, { name: '', qty: 1, rate: 0 }])}
+                  className="inline-flex items-center gap-1 text-brand-700 font-semibold hover:underline cursor-pointer print:hidden"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Add Part
+                </button>
+              </div>
+              {parts.length === 0 ? (
+                <p className="text-stone-400 italic">No spare parts added yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {parts.map((p, idx) => {
+                    const q = String(p.name || '').trim().toLowerCase();
+                    const matches = serviceProducts
+                      .filter((sp) => !q || sp.name.toLowerCase().includes(q) || (sp.brand || '').toLowerCase().includes(q))
+                      .slice(0, 8);
+                    return (
+                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                        <div className="col-span-6 relative">
+                          <input
+                            placeholder="Pick service product or type part..."
+                            value={p.name}
+                            onFocus={() => setOpenPartIdx(idx)}
+                            onBlur={() => setTimeout(() => setOpenPartIdx((cur) => (cur === idx ? null : cur)), 150)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setOpenPartIdx(idx);
+                              setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, name: val } : x)));
+                            }}
+                            className="w-full px-2.5 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                          />
+                          {openPartIdx === idx && matches.length > 0 && (
+                            <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto print:hidden">
+                              {matches.map((sp) => (
+                                <button
+                                  key={sp.id}
+                                  type="button"
+                                  onMouseDown={(e) => {
+                                    e.preventDefault();
+                                    setParts((prev) =>
+                                      prev.map((x, i) =>
+                                        i === idx
+                                          ? {
+                                              ...x,
+                                              name: sp.name,
+                                              rate: sp.lastPrice != null ? sp.lastPrice : x.rate,
+                                            }
+                                          : x
+                                      )
+                                    );
+                                    setOpenPartIdx(null);
+                                  }}
+                                  className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between gap-2 border-b border-stone-100 last:border-0 cursor-pointer"
+                                >
+                                  <span className="truncate font-medium text-stone-900">
+                                    {sp.name}
+                                    {sp.brand ? <span className="text-stone-400 font-normal"> · {sp.brand}</span> : null}
+                                  </span>
+                                  {sp.lastPrice != null && (
+                                    <span className="shrink-0 font-semibold text-emerald-700 tabular-nums">
+                                      {formatINR(sp.lastPrice)}
+                                    </span>
+                                  )}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <input
+                          type="number"
+                          min="1"
+                          placeholder="Qty"
+                          value={p.qty}
+                          onChange={(e) => setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, qty: e.target.value } : x)))}
+                          className="col-span-2 px-2 py-1.5 border border-stone-300 rounded-lg text-center"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="Rate"
+                          value={p.rate}
+                          onChange={(e) => setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, rate: e.target.value } : x)))}
+                          className="col-span-3 px-2 py-1.5 border border-stone-300 rounded-lg text-right"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setParts((prev) => prev.filter((_, i) => i !== idx))}
+                          className="col-span-1 text-stone-400 hover:text-rose-600 flex justify-center cursor-pointer print:hidden"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-stone-100">
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Labour / Service Charge (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={labourCharge}
+                  onChange={(e) => setLabourCharge(e.target.value)}
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Advance Paid (₹)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={advancePaid}
+                  onChange={(e) => setAdvancePaid(e.target.value)}
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1 print:hidden">
+              <label className="font-medium text-stone-700">Internal Notes</label>
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg"
+              />
+            </div>
+            </>
+            )}
+          </div>
+        </div>
+
+        {/* Right: Cost Summary + Timeline */}
+        <div className="space-y-5">
+          <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-2.5 shadow-2xs text-xs">
+            <h2 className="text-sm font-semibold text-stone-900">Cost Summary</h2>
+            <div className="flex justify-between"><span className="text-stone-500">Parts Total</span><span className="tabular-nums font-medium">{formatINR(partsTotal)}</span></div>
+            <div className="flex justify-between"><span className="text-stone-500">Labour Charge</span><span className="tabular-nums font-medium">{formatINR(Number(labourCharge) || 0)}</span></div>
+            <div className="flex justify-between pt-2 border-t border-stone-100 text-sm font-semibold text-stone-900">
+              <span>Total</span><span className="tabular-nums">{formatINR(grandTotal)}</span>
+            </div>
+            <div className="flex justify-between text-emerald-700"><span>Advance Paid</span><span className="tabular-nums">- {formatINR(Number(advancePaid) || 0)}</span></div>
+            <div className="flex justify-between pt-2 border-t border-stone-100 font-semibold text-stone-900">
+              <span>Balance Due</span><span className="tabular-nums">{formatINR(balanceDue)}</span>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-3 shadow-2xs text-xs">
+            <h2 className="text-sm font-semibold text-stone-900">Status History</h2>
+            <div className="space-y-3">
+              {[...(job.statusHistory ?? [])].reverse().map((h, i) => (
+                <div key={i} className="border-l-2 border-brand-300 pl-3">
+                  <p className="font-semibold text-stone-900">{h.label}</p>
+                  {h.note && <p className="text-stone-600">{h.note}</p>}
+                  <p className="text-[10.5px] text-stone-400">{new Date(h.at).toLocaleString('en-IN')}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

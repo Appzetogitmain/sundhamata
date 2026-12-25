@@ -185,7 +185,7 @@ export const CustomerDetailPage = () => {
       </div>
 
       {/* Unified Open Metrics Strip */}
-      <div className="bg-white rounded-xl border border-stone-200/80 divide-y sm:divide-y-0 sm:divide-x divide-stone-100 grid grid-cols-1 sm:grid-cols-3 shadow-2xs">
+      <div className="bg-white rounded-xl border border-stone-200/80 divide-y sm:divide-y-0 sm:divide-x divide-stone-100 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 shadow-2xs">
         <div className="p-4 sm:p-5">
           <span className="text-xs font-medium text-stone-500">Lifetime Spend</span>
           <div className="text-2xl font-semibold text-stone-900 tabular-nums mt-1">
@@ -204,6 +204,13 @@ export const CustomerDetailPage = () => {
           <span className="text-xs font-medium text-stone-500">Loyalty Balance</span>
           <div className="text-2xl font-semibold text-amber-700 tabular-nums mt-1">
             {currentPoints.toLocaleString('en-IN')} pts
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5">
+          <span className="text-xs font-medium text-stone-500">Date of Joining</span>
+          <div className="text-xl sm:text-2xl font-semibold text-stone-900 tabular-nums mt-1">
+            {customer.memberSince || '—'}
           </div>
         </div>
       </div>

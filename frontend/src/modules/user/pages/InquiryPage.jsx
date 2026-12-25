@@ -30,6 +30,7 @@ import {
   inquiryService,
 } from '../../../services/inquiryService';
 import { formatDate, formatINR } from '../../../utils/formatters';
+import { repairService } from '../../../services/repairService';
 import { PHOTO_ACCEPT, toScaledPhoto } from '../../../utils/photo';
 
 const CATEGORIES = [
@@ -340,6 +341,7 @@ export const InquiryPage = () => {
   const [photoFailed, setPhotoFailed] = useState(false);
   const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [history, setHistory] = useState(null);
+  const [repairs, setRepairs] = useState([]);
 
   // Preview of the chosen problem photo (a data URL of the resized photo, so nothing to clean up)
   const [photoPreview, setPhotoPreview] = useState(null);
@@ -350,6 +352,10 @@ export const InquiryPage = () => {
       .listMine()
       .then((items) => active && setHistory(items))
       .catch(() => active && setHistory([]));
+    repairService
+      .listMyRepairs()
+      .then((items) => active && setRepairs(items))
+      .catch(() => active && setRepairs([]));
     return () => {
       active = false;
     };
@@ -776,6 +782,50 @@ export const InquiryPage = () => {
             <p className="text-[11px] text-stone-400">Choose one to start.</p>
           )}
         </form>
+
+        {repairs.length > 0 && (
+          <div className="bg-white rounded-xl border border-stone-200/90 shadow-[0_1px_2px_rgba(15,32,66,0.03)] overflow-hidden">
+            <div className="px-3 py-2 bg-stone-50/80 border-b border-stone-100">
+              <h3 className="text-[10.5px] font-bold uppercase tracking-wider text-stone-600">My Repair Jobs</h3>
+            </div>
+            <ul className="divide-y divide-stone-100">
+              {repairs.map((job) => (
+                <li key={job.id} className="px-3 py-2.5 flex items-start gap-2.5 text-xs">
+                  <div className="w-6.5 h-6.5 rounded bg-violet-50 text-violet-700 flex items-center justify-center shrink-0">
+                    <Wrench className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-stone-800">
+                        <span className="font-mono text-stone-500 mr-1.5">{job.jobCode}</span>
+                        {job.device.brand} {job.device.model}
+                      </span>
+                      <span className="shrink-0 px-1.5 py-0.5 rounded border text-[9.5px] font-bold bg-violet-50 text-violet-700 border-violet-200">
+                        {job.statusLabel}
+                      </span>
+                    </div>
+                    <p className="text-stone-700 font-medium leading-snug mt-0.5">{job.issue.problem}</p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10.5px] text-stone-500 mt-1">
+                      {job.estimate?.amount != null && <span>Est: {formatINR(job.estimate.amount)}</span>}
+                      {job.totals?.totalAmount > 0 && <span className="font-semibold text-stone-700">Total: {formatINR(job.totals.totalAmount)}</span>}
+                      {job.totals?.advancePaid > 0 && <span>Adv Paid: {formatINR(job.totals.advancePaid)}</span>}
+                      {job.billing?.isBilled && job.billing?.purchaseId && (
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/purchases/${job.billing.purchaseId}`)}
+                          className="text-brand-700 font-semibold underline cursor-pointer"
+                        >
+                          View Bill ({job.billing.invoiceNumber})
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[10px] text-stone-400 mt-0.5">{formatDate(job.createdAt)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {history?.length > 0 && (
           <div className="bg-white rounded-xl border border-stone-200/90 shadow-[0_1px_2px_rgba(15,32,66,0.03)] overflow-hidden">

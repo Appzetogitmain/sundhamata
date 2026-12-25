@@ -101,6 +101,11 @@ export const InvoiceModal = ({ isOpen, onClose, purchase, customer }) => {
                 <p className="font-mono text-xs font-bold text-brand-800 mt-0.5 tabular-nums">
                   {purchase.invoiceNumber}
                 </p>
+                {purchase.repair?.jobCode && (
+                  <p className="text-[10.5px] font-semibold text-stone-700 mt-0.5">
+                    Job Card: <span className="font-mono">{purchase.repair.jobCode}</span>
+                  </p>
+                )}
                 <p className="text-[10.5px] text-stone-500 mt-0.5">
                   Date: {formatLongDate(purchase.purchaseDate)}
                 </p>
@@ -226,6 +231,34 @@ export const InvoiceModal = ({ isOpen, onClose, purchase, customer }) => {
                   <span>Grand Total:</span>
                   <span className="font-mono tabular-nums">{formatINR(totals.grand)}</span>
                 </div>
+                {purchase.repair && (purchase.repair.partsTotal > 0 || purchase.repair.labourCharge > 0 || purchase.repair.advancePaid > 0) && (
+                  <>
+                    {purchase.repair.partsTotal > 0 && (
+                      <div className="w-44 flex justify-between text-[10.5px] text-stone-600">
+                        <span>Parts Total:</span>
+                        <span className="font-mono tabular-nums">{formatINR(purchase.repair.partsTotal)}</span>
+                      </div>
+                    )}
+                    {purchase.repair.labourCharge > 0 && (
+                      <div className="w-44 flex justify-between text-[10.5px] text-stone-600">
+                        <span>Labour Charge:</span>
+                        <span className="font-mono tabular-nums">{formatINR(purchase.repair.labourCharge)}</span>
+                      </div>
+                    )}
+                    {purchase.repair.advancePaid > 0 && (
+                      <>
+                        <div className="w-44 flex justify-between text-[10.5px] text-emerald-700 font-semibold">
+                          <span>Advance Paid:</span>
+                          <span className="font-mono tabular-nums">−{formatINR(purchase.repair.advancePaid)}</span>
+                        </div>
+                        <div className="w-44 flex justify-between text-[11px] font-bold text-stone-900 pt-1 border-t border-stone-200">
+                          <span>Balance Payable:</span>
+                          <span className="font-mono tabular-nums">{formatINR(purchase.repair.balanceDue)}</span>
+                        </div>
+                      </>
+                    )}
+                  </>
+                )}
               </div>
             </div>
 

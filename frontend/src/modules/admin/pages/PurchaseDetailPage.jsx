@@ -378,7 +378,7 @@ export const PurchaseDetailPage = () => {
                 type="text"
                 value={editInvoiceNumber}
                 maxLength={50}
-                onChange={(e) => setEditInvoiceNumber(e.target.value)}
+                onChange={(e) => setEditInvoiceNumber(e.target.value.toUpperCase())}
                 className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-normal text-stone-900 focus:outline-hidden font-mono"
               />
             </div>
@@ -744,6 +744,55 @@ export const PurchaseDetailPage = () => {
                   {formatINR(purchase.amount)}
                 </span>
               </div>
+
+              {purchase.repair && (
+                <div className="pt-3 mt-2 border-t border-stone-200 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500">Repair Job Card</span>
+                    {purchase.repairJobId ? (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/admin/services/${purchase.repairJobId}`)}
+                        className="font-mono font-semibold text-brand-700 hover:underline cursor-pointer"
+                      >
+                        {purchase.repair.jobCode}
+                      </button>
+                    ) : (
+                      <span className="font-mono font-semibold text-stone-800">{purchase.repair.jobCode}</span>
+                    )}
+                  </div>
+                  {purchase.repair.partsTotal > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500">Parts Total</span>
+                      <span className="font-medium text-stone-800 tabular-nums">
+                        {formatINR(purchase.repair.partsTotal)}
+                      </span>
+                    </div>
+                  )}
+                  {purchase.repair.labourCharge > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500">Labour / Service Charge</span>
+                      <span className="font-medium text-stone-800 tabular-nums">
+                        {formatINR(purchase.repair.labourCharge)}
+                      </span>
+                    </div>
+                  )}
+                  {purchase.repair.advancePaid > 0 && (
+                    <>
+                      <div className="flex items-center justify-between text-emerald-700">
+                        <span>Advance Paid</span>
+                        <span className="font-medium tabular-nums">
+                          − {formatINR(purchase.repair.advancePaid)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between font-semibold text-stone-900 pt-1 border-t border-stone-100">
+                        <span>Balance Due / Paid at Delivery</span>
+                        <span className="tabular-nums">{formatINR(purchase.repair.balanceDue)}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 

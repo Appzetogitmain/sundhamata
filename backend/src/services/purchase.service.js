@@ -21,6 +21,7 @@ import { applyPointsChange } from './loyalty.service.js';
 import { learnFromPurchaseLines } from './product.service.js';
 import { deleteProductImageFiles } from './productImage.service.js';
 import { notifyCustomer } from './push.service.js';
+import { linkRepairJobToPurchase, unlinkRepairJobPurchase } from './repair.service.js';
 import { verifyAfterPurchase } from './customerVerification.js';
 import { getSettings } from './settings.service.js';
 
@@ -301,6 +302,7 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
         },
         warranty: buildWarranty(purchaseDate, months) ?? undefined,
         notes: input.notes ?? null,
+        repairJobId: input.repairJobId ?? null,
         createdBy: admin._id,
         ...(occurredAt ? { createdAt: occurredAt } : {}),
       };
@@ -309,6 +311,25 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
     const lines = await Purchase.create(docs, { session, ordered: true });
     onRollback(() => Purchase.deleteMany({ 'order.id': orderId }));
     const first = lines[0];
+
+    if (input.repairJobId) {
+      const snap = await linkRepairJobToPurchase({
+        repairJobId: input.repairJobId,
+        customerId: customer._id,
+        purchaseId: first._id,
+        invoiceNumber: input.invoiceNumber,
+        ctx,
+      });
+      const repairSnapshot = {
+        ...snap,
+        balanceDue: roundMoney(Math.max(0, finalAmount - snap.advancePaid)),
+      };
+      await Purchase.updateMany(
+        { _id: { $in: lines.map((l) => l._id) } },
+        { $set: { repair: repairSnapshot } },
+        { session }
+      );
+    }
 
     if (coupon) await markCouponRedeemed({ coupon, purchaseId: first._id, admin }, ctx);
 
@@ -738,6 +759,7 @@ export const deletePurchase = async (id, admin) => {
       );
       coupon = await restoreCouponOfPurchase(first, ctx);
     }
+    await unlinkRepairJobPurchase({ purchaseIds: lines.map((line) => line._id), ctx });
     return { lines, refunded, ...points, couponRestored: Boolean(coupon) };
   });
 

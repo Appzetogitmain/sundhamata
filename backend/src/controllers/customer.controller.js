@@ -5,6 +5,7 @@ import * as addressService from '../services/address.service.js';
 import * as billService from '../services/bill.service.js';
 import * as customerService from '../services/customer.service.js';
 import * as inquiryService from '../services/inquiry.service.js';
+import * as repairService from '../services/repair.service.js';
 import * as inquiryPhotoService from '../services/inquiryPhoto.service.js';
 import * as loyaltyService from '../services/loyalty.service.js';
 import * as purchaseService from '../services/purchase.service.js';
@@ -155,4 +156,14 @@ export const lookupPincode = async (req, res) => {
 
 export const reverseGeocode = async (req, res) => {
   sendSuccess(res, { data: await addressService.reverseGeocode(req.valid.query.lat, req.valid.query.lng) });
+};
+
+// ---- Repair tracking (customer's own job cards)
+
+export const listMyRepairs = async (req, res) => {
+  sendSuccess(res, { data: { items: await repairService.listCustomerRepairJobs(req.customer._id) } });
+};
+
+export const getMyRepair = async (req, res) => {
+  sendSuccess(res, { data: { repair: await repairService.getCustomerRepairJob(req.customer._id, req.valid.params.id) } });
 };

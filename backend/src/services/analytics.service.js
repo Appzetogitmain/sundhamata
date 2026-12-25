@@ -1,7 +1,7 @@
-import { Customer, LoyaltyTransaction, Purchase } from '../models/index.js';
+import { Customer, LoyaltyTransaction, Product, Purchase } from '../models/index.js';
 import { LOYALTY_SOURCES } from '../models/LoyaltyTransaction.js';
 import { PURCHASE_STATUSES } from '../models/Purchase.js';
-import { buildTrendBuckets, startOfIstMonth, STORE_TIMEZONE } from '../utils/dates.js';
+import { buildTrendBuckets, startOfIstDay, startOfIstMonth, STORE_TIMEZONE } from '../utils/dates.js';
 import { serializePurchase } from '../utils/serializers.js';
 
 const ACTIVE = { status: PURCHASE_STATUSES.PURCHASED };
@@ -218,32 +218,85 @@ export const getRecentActivity = async (limit = 10) => {
     .slice(0, limit);
 };
 
+/** Top-selling accessory products from actual Purchase records. */
+const getTopAccessories = async (limit = 5) => {
+  const rows = await Purchase.aggregate([
+    { $match: { ...ACTIVE, category: 'accessories' } },
+    {
+      $group: {
+        _id: '$product.name',
+        qty: { $sum: { $ifNull: ['$quantity', 1] } },
+        sales: { $sum: '$pricing.finalAmount' },
+      },
+    },
+    { $sort: { sales: -1 } },
+    { $limit: limit },
+  ]);
+  return rows.map((r) => ({ name: r._id || 'Accessory', qty: r.qty, sales: r.sales }));
+};
+
+const getPeriodStats = async (start, end, prevStart, prevEnd) => {
+  const [current, previous, newCustomers] = await Promise.all([
+    getPurchaseTotals({ purchaseDate: { $gte: start, $lt: end } }),
+    getPurchaseTotals({ purchaseDate: { $gte: prevStart, $lt: prevEnd } }),
+    Customer.countDocuments({ createdAt: { $gte: start, $lt: end } }),
+  ]);
+  return {
+    sales: current.totalSales,
+    orders: current.totalOrders,
+    previousSales: previous.totalSales,
+    newCustomers,
+  };
+};
+
 export const getDashboard = async (now = new Date()) => {
+  const todayStart = startOfIstDay(now, 0);
+  const tomorrowStart = startOfIstDay(now, 1);
+  const yesterdayStart = startOfIstDay(now, -1);
+  const weekStart = startOfIstDay(now, -6);
+  const prevWeekStart = startOfIstDay(now, -13);
   const monthStart = startOfIstMonth(now);
+  const prevMonthStart = startOfIstMonth(now, -1);
+  const yearStart = startOfIstDay(new Date(Date.UTC(now.getUTCFullYear(), 0, 1)), 0);
+  const prevYearStart = startOfIstDay(new Date(Date.UTC(now.getUTCFullYear() - 1, 0, 1)), 0);
 
   const [
     totalCustomers,
     newCustomersThisMonth,
+    totalProducts,
     allTime,
     thisMonth,
+    todayPeriod,
+    weekPeriod,
+    monthPeriod,
+    yearPeriod,
     pointsIssued,
     pointsIssuedThisMonth,
     outstanding,
     revenueTrend,
+    dailySalesTrend,
     categoryShare,
+    topAccessories,
     sparklines,
     recentPurchases,
     recentActivity,
   ] = await Promise.all([
     Customer.countDocuments(),
     Customer.countDocuments({ createdAt: { $gte: monthStart } }),
+    Product.countDocuments(),
     getPurchaseTotals(),
     getPurchaseTotals({ purchaseDate: { $gte: monthStart } }),
+    getPeriodStats(todayStart, tomorrowStart, yesterdayStart, todayStart),
+    getPeriodStats(weekStart, tomorrowStart, prevWeekStart, weekStart),
+    getPeriodStats(monthStart, tomorrowStart, prevMonthStart, monthStart),
+    getPeriodStats(yearStart, tomorrowStart, prevYearStart, yearStart),
     getPointsIssued(),
     getPointsIssued({ createdAt: { $gte: monthStart } }),
     Customer.aggregate([{ $group: { _id: null, total: { $sum: '$loyaltyPoints' } } }]),
     getRevenueTrends(now),
+    getRevenueTrend('7d', now),
     getShareBy('category'),
+    getTopAccessories(5),
     getSparklines(now),
     Purchase.find().sort({ createdAt: -1, _id: -1 }).limit(5).populate('customerId', 'name mobile customerCode').populate('createdBy', 'name').lean(),
     getRecentActivity(10),
@@ -251,11 +304,20 @@ export const getDashboard = async (now = new Date()) => {
 
   return {
     customers: { total: totalCustomers, newThisMonth: newCustomersThisMonth },
+    products: { total: totalProducts },
     purchases: { total: allTime.totalOrders, thisMonth: thisMonth.totalOrders, cancelled: allTime.cancelledOrders },
     sales: { total: allTime.totalSales, thisMonth: thisMonth.totalSales },
+    periods: {
+      today: todayPeriod,
+      week: weekPeriod,
+      month: monthPeriod,
+      year: yearPeriod,
+    },
     loyaltyPointsIssued: { total: pointsIssued, thisMonth: pointsIssuedThisMonth, outstanding: outstanding[0]?.total ?? 0 },
     revenueTrend,
+    dailySalesTrend,
     categoryDistribution: categoryShare.map((c) => ({ ...c, label: CATEGORY_LABELS[c.key] ?? c.label })),
+    topAccessories,
     sparklines,
     recentPurchases: recentPurchases.map((p) => serializePurchase(p)),
     recentActivity,

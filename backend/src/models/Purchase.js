@@ -139,6 +139,23 @@ const purchaseSchema = new mongoose.Schema(
     cancelledAt: { type: Date, default: null },
     cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
 
+    // Linked repair job card when this service bill was generated from Repairing & Service
+    repairJobId: { type: mongoose.Schema.Types.ObjectId, ref: 'RepairJob', default: null },
+    // Frozen billing snapshot from the linked RepairJob (so later job edits never alter an issued invoice)
+    repair: {
+      type: new mongoose.Schema(
+        {
+          jobCode: { type: String, required: true, trim: true },
+          partsTotal: { type: Number, min: 0, default: 0 },
+          labourCharge: { type: Number, min: 0, default: 0 },
+          advancePaid: { type: Number, min: 0, default: 0 },
+          balanceDue: { type: Number, min: 0, default: 0 },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },
   },
   { timestamps: true }
@@ -156,5 +173,6 @@ purchaseSchema.index({ purchaseDate: -1 });
 purchaseSchema.index({ status: 1, purchaseDate: -1 });
 purchaseSchema.index({ 'product.imei': 1 }, { sparse: true });
 purchaseSchema.index({ 'productImage.key': 1 }, { sparse: true });
+purchaseSchema.index({ repairJobId: 1 }, { sparse: true });
 
 export const Purchase = mongoose.model('Purchase', purchaseSchema);

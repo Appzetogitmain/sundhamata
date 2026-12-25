@@ -17,8 +17,10 @@ import {
   TicketPercent,
   ScanLine,
   Loader2,
+  Wrench,
 } from 'lucide-react';
 import { customerService } from '../../../services/customerService';
+import { adminRepairService } from '../../../services/adminRepairService';
 import { adminCouponService } from '../../../services/adminCouponService';
 import { couponDiscountFor, describeDiscount, describeMinimum, eligibleAmountFor } from '../../../utils/coupons';
 import { QrScannerModal } from '../components/QrScannerModal';
@@ -46,6 +48,8 @@ export const RecordPurchasePage = () => {
   const { showSuccess, showError } = useToast();
 
   const preselectedCustomerId = searchParams.get('customerId');
+  const repairJobId = searchParams.get('repairJobId');
+  const [linkedRepairJob, setLinkedRepairJob] = useState(null);
 
   // Customer search & selection
   const [searchQuery, setSearchQuery] = useState('');
@@ -154,6 +158,55 @@ export const RecordPurchasePage = () => {
     }, 150);
     return () => clearTimeout(timer);
   }, [searchQuery]);
+
+  // Pre-fill bill when navigating from Repairing & Service → "Generate Bill in Sales"
+  useEffect(() => {
+    if (!repairJobId) return;
+    let active = true;
+    adminRepairService
+      .get(repairJobId)
+      .then((job) => {
+        if (!active) return;
+        setLinkedRepairJob(job);
+        if (job.customer?.id) {
+          setCustomerMode('existing');
+          customerService
+            .getCustomerById(job.customer.id)
+            .then((c) => active && setSelectedCustomer(c))
+            .catch(() => active && setSelectedCustomer(job.customer));
+        }
+        const partsList = job.parts ?? [];
+        const partsTotal = partsList.reduce((sum, p) => sum + Number(p.amount ?? Number(p.qty || 1) * Number(p.rate || 0)), 0);
+        const labour = Number(job.totals?.labourCharge ?? 0);
+        const combinedTotal = partsTotal + labour;
+        const serviceName =
+          partsList.length === 1
+            ? `${partsList[0].name}${partsList[0].qty > 1 ? ` (x${partsList[0].qty})` : ''}`
+            : job.issue?.problem
+            ? `Repair: ${job.issue.problem}`
+            : `Repair Service (${job.jobCode})`;
+
+        setItems([
+          {
+            ...newPurchaseItem(),
+            category: 'service',
+            name: serviceName,
+            brand: job.device?.brand || '',
+            model: job.device?.model || '',
+            imei: job.device?.imei || '',
+            price: String(combinedTotal > 0 ? combinedTotal : job.estimate?.amount || ''),
+            warrantyDuration: '0',
+            warrantyUnit: 'months',
+          },
+        ]);
+      })
+      .catch((err) => {
+        if (active) showError('Repair Job Not Found', err.message || 'Could not load repair job details.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [repairJobId, showError]);
 
   const today = toDateInputValue();
   // Bill subtotal = all products; discount, coupon and points apply to the whole bill
@@ -361,6 +414,7 @@ export const RecordPurchasePage = () => {
         discount: numericDiscount,
         pointsToRedeem,
         couponCode: appliedCoupon?.coupon.code,
+        repairJobId: linkedRepairJob?.id,
       });
 
       // The purchase is saved. Upload the bill separately: if that fails, the purchase must
@@ -554,6 +608,26 @@ export const RecordPurchasePage = () => {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
+      {linkedRepairJob && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-emerald-900">
+            <Wrench className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>
+              Billing Repair Job <strong>{linkedRepairJob.jobCode}</strong> ({linkedRepairJob.device?.brand} {linkedRepairJob.device?.model})
+              {linkedRepairJob.totals?.advancePaid > 0 && (
+                <> · Advance received: <strong>{formatINR(linkedRepairJob.totals.advancePaid)}</strong></>
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate(`/admin/services/${linkedRepairJob.id}`)}
+            className="text-emerald-800 font-semibold hover:underline cursor-pointer"
+          >
+            Back to Job Card →
+          </button>
+        </div>
+      )}
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-stone-200/80">
         <div>
@@ -826,7 +900,7 @@ export const RecordPurchasePage = () => {
                   value={invoiceNumber}
                   maxLength={50}
                   onChange={(e) => {
-                    setInvoiceNumber(e.target.value);
+                    setInvoiceNumber(e.target.value.toUpperCase());
                     if (formErrors.invoiceNumber) setFormErrors((prev) => ({ ...prev, invoiceNumber: '' }));
                   }}
                   placeholder="e.g. SM/2026-27/0042"
@@ -884,6 +958,25 @@ export const RecordPurchasePage = () => {
               </div>
 
             </div>
+
+            {linkedRepairJob && linkedRepairJob.totals?.advancePaid > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-emerald-700 block">
+                    Advance Paid ({linkedRepairJob.jobCode})
+                  </span>
+                  <div className="w-full px-3 py-2 bg-emerald-50/70 border border-emerald-200 rounded-lg font-semibold text-emerald-800 tabular-nums">
+                    − {formatINR(linkedRepairJob.totals.advancePaid)}
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-stone-700 block">Balance Payable Now</span>
+                  <div className="w-full px-3 py-2 bg-amber-50/70 border border-amber-200 rounded-lg font-semibold text-stone-900 tabular-nums">
+                    {formatINR(Math.max(0, finalAmount - linkedRepairJob.totals.advancePaid))}
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Purchase By: Cash / UPI / Card / Finance (EMI) */}
             <div className="space-y-2 text-xs">
@@ -1357,6 +1450,43 @@ export const RecordPurchasePage = () => {
                 {formatINR(finalAmount)}
               </span>
             </div>
+
+            {linkedRepairJob && (linkedRepairJob.totals?.partsTotal > 0 || linkedRepairJob.totals?.labourCharge > 0 || linkedRepairJob.totals?.advancePaid > 0) && (
+              <div className="pt-2.5 border-t border-emerald-100 space-y-1.5 text-xs">
+                {linkedRepairJob.totals?.partsTotal > 0 && (
+                  <div className="flex justify-between text-stone-500">
+                    <span>Parts Total</span>
+                    <span className="tabular-nums text-stone-800 font-medium">
+                      {formatINR(linkedRepairJob.totals.partsTotal)}
+                    </span>
+                  </div>
+                )}
+                {linkedRepairJob.totals?.labourCharge > 0 && (
+                  <div className="flex justify-between text-stone-500">
+                    <span>Labour / Service Charge</span>
+                    <span className="tabular-nums text-stone-800 font-medium">
+                      {formatINR(linkedRepairJob.totals.labourCharge)}
+                    </span>
+                  </div>
+                )}
+                {linkedRepairJob.totals?.advancePaid > 0 && (
+                  <>
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Less: Advance Paid ({linkedRepairJob.jobCode})</span>
+                      <span className="tabular-nums font-medium">
+                        − {formatINR(linkedRepairJob.totals.advancePaid)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between font-semibold text-stone-900 pt-1 border-t border-stone-100">
+                      <span>Balance Payable Now</span>
+                      <span className="tabular-nums">
+                        {formatINR(Math.max(0, finalAmount - linkedRepairJob.totals.advancePaid))}
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
 
             {/* Loyalty Credit Notification */}
             <div className="pt-2 flex items-center justify-between text-xs text-amber-800 bg-amber-50/80 p-2.5 rounded-lg border border-amber-200/60 font-medium">

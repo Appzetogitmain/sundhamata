@@ -1,126 +1,36 @@
 ================================================================
-SUNDHAMATA MOBILE - ADMIN PANEL SIDEBAR ADDITIONS
-Date: 2026-12-24
-Reference: Mobile Shop 360° Admin Dashboard Screenshot
+SUNDHAMATA MOBILE - ADMIN PANEL SIDEBAR SECTIONS
+Updated: 2026-12-25
 ================================================================
 
-Below is the list of NEW sections added to the Admin Sidebar.
-Only sections that did NOT already exist in the admin sidebar were
-added so that there are NO duplicate sections.
-
+SIDEBAR ORDER (23)
 ----------------------------------------------------------------
-NEW SECTIONS ADDED (20)
+1.  Dashboard                  (/admin)
+2.  Customers                  (/admin/customers)
+3.  Sales                      (/admin/purchases)
+4.  Scan Coupon                (/admin/scan)
+5.  Products                   (/admin/products)
+6.  Coupons                    (/admin/coupons)
+7.  Leads                      (/admin/leads)
+8.  Banners                    (/admin/banners)
+9.  Advertisement              (/admin/advertisement)
+10. Terms & Privacy            (/admin/legal)
+11. Loyalty Program            (/admin/loyalty)
+12. Reports                    (/admin/reports)
+13. Repairing & Service        (/admin/services)
+14. Refurbished Phones         (/admin/refurbished)
+15. Stock Inventory            (/admin/inventory)
+16. Purchase                   (/admin/purchase-orders)
+17. Vendors                    (/admin/vendors)
+18. Warranty & AMC             (/admin/warranty)
+19. Helpdesk & Complaints      (/admin/helpdesk)
+20. E-commerce                 (/admin/ecommerce)
+21. Notifications & Automation (/admin/automations)
+22. AI Assistant               (/admin/ai-assistant)
+23. Settings                   (/admin/settings)
+
+REMOVED (NOT IN REQUESTED LIST)
 ----------------------------------------------------------------
-1.  Repairing & Service        (/admin/services)
-    - Group: Operations
-    - Repair job cards, diagnostics, spare parts, technician assignment, pickup status.
-
-2.  Exchange & Buyback         (/admin/exchange)
-    - Group: Operations
-    - Old-device valuations, exchange trade-ins, buyback approvals, refurb grading.
-
-3.  Inventory                  (/admin/inventory)
-    - Group: Operations
-    - Real-time stock quantities, low-stock alerts, IMEI/serial tracking, stock audits.
-
-4.  Purchase                   (/admin/stock-purchases)
-    - Group: Operations
-    - Supplier purchase orders, GRN/goods receipt, purchase bills & returns.
-    - Note: Kept on /admin/stock-purchases so it does not conflict with customer Sales (/admin/purchases).
-
-5.  Vendors                    (/admin/vendors)
-    - Group: Operations
-    - Supplier directory, GST details, contacts, and payable balances.
-
-6.  Warranty & AMC             (/admin/warranty)
-    - Group: Customer Care
-    - Manufacturer warranties, extended warranty/AMC plans, claims & renewals.
-
-7.  Helpdesk & Complaints      (/admin/helpdesk)
-    - Group: Customer Care
-    - Customer support tickets, complaints, SLA tracking & resolutions.
-
-8.  Accounts & Finance         (/admin/accounts)
-    - Group: Finance
-    - Cash/bank ledgers, receivables, payables, GST summary, profit & loss.
-
-9.  Expenses                   (/admin/expenses)
-    - Group: Finance
-    - Daily store expenses, categories, receipts, recurring expenses.
-
-10. Finance & EMI              (/admin/finance-emi)
-    - Group: Finance
-    - Financed phone sales, EMI partners, down payments, payout settlements.
-
-11. Staff & HR                 (/admin/staff)
-    - Group: Team & Expansion
-    - Employees, roles, attendance, shifts, payroll & commissions.
-
-12. Task Management            (/admin/tasks)
-    - Group: Team & Expansion
-    - Daily store checklists, staff tasks, priorities & due dates.
-
-13. Multi-Branch               (/admin/branches)
-    - Group: Team & Expansion
-    - Multiple store locations, inter-branch stock transfers, branch performance.
-
-14. Franchise Management       (/admin/franchise)
-    - Group: Team & Expansion
-    - Franchise partners, agreements, royalties, onboarding.
-
-15. E-commerce                 (/admin/ecommerce)
-    - Group: Channels & Services
-    - Online storefront orders, catalog sync, pickups & returns.
-
-16. Delivery Management        (/admin/delivery)
-    - Group: Channels & Services
-    - Home deliveries, courier partners, AWB tracking & COD settlements.
-
-17. Insurance Management       (/admin/insurance)
-    - Group: Channels & Services
-    - Device protection plans, policies, theft/damage claims & renewals.
-
-18. Rental Management          (/admin/rentals)
-    - Group: Channels & Services
-    - Rented devices, rental agreements, deposits & return schedules.
-
-19. AI Business Assistant      (/admin/ai-assistant)
-    - Group: Intelligence & Automation
-    - Sales trend insights, restock suggestions, dead stock & margin tips.
-
-20. Notifications & Automation (/admin/automations)
-    - Group: Intelligence & Automation
-    - WhatsApp, SMS & app push templates, automated billing/reminder rules.
-
-----------------------------------------------------------------
-SKIPPED SECTIONS (ALREADY EXIST - NO DUPLICATES CREATED)
-----------------------------------------------------------------
-1.  Dashboard                  -> Already exists: Dashboard (/admin)
-2.  POS & Billing              -> Already exists: Sales (/admin/purchases) & Add Sale (/admin/purchases/new)
-3.  Mobile Management          -> Already exists: Products (/admin/products - Smartphones category)
-4.  Accessories                -> Already exists: Products (/admin/products - Accessories category)
-5.  Customers CRM              -> Already exists: Customers (/admin/customers)
-6.  Leads & Follow-ups         -> Already exists: Leads (/admin/leads)
-7.  Loyalty & Membership       -> Already exists: Loyalty Program (/admin/loyalty)
-8.  Marketing & Campaigns      -> Already exists: Coupons (/admin/coupons), Banners (/admin/banners), Advertisement (/admin/advertisement)
-9.  Reports & Analytics        -> Already exists: Reports (/admin/reports)
-10. Settings & Security        -> Already exists: Settings (/admin/settings)
-
-----------------------------------------------------------------
-FILES CREATED / UPDATED
-----------------------------------------------------------------
-Created:
-- frontend/src/modules/admin/config/extraModules.js
-- frontend/src/modules/admin/pages/ModuleWorkspacePage.jsx
-- ADMIN_SIDEBAR_ADDITIONS.txt
-
-Updated:
-- frontend/src/modules/admin/components/AdminSidebar.jsx
-- frontend/src/modules/admin/routes/adminRoutes.jsx
-
-----------------------------------------------------------------
-NOTE
-----------------------------------------------------------------
-All 20 new pages currently use a clean shared placeholder workspace
-(ModuleWorkspacePage.jsx) with KPI cards and planned capabilities.
-No backend APIs or database models were added yet.
+- Exchange & Buyback           (/admin/exchange)
+- Accounts & Finance           (/admin/accounts)
+- Staff & HR                   (/admin/staff)

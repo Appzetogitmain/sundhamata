@@ -20,6 +20,9 @@ import { LegalContentPage } from '../pages/LegalContentPage';
 import { BannersPage } from '../pages/BannersPage';
 import { AccountPage } from '../pages/AccountPage';
 import { ScanCouponPage } from '../pages/ScanCouponPage';
+import { RepairsPage } from '../pages/RepairsPage';
+import { RepairDetailPage } from '../pages/RepairDetailPage';
+import { StaffPage } from '../pages/StaffPage';
 import { ModuleWorkspacePage } from '../pages/ModuleWorkspacePage';
 import { EXTRA_ADMIN_MODULES } from '../config/extraModules';
 
@@ -111,7 +114,19 @@ export const adminRoutes = [
         path: 'account',
         element: <AccountPage />,
       },
-      ...EXTRA_ADMIN_MODULES.map((mod) => ({
+      {
+        path: 'services',
+        element: <RepairsPage />,
+      },
+      {
+        path: 'services/:id',
+        element: <RepairDetailPage />,
+      },
+      {
+        path: 'staff',
+        element: <StaffPage />,
+      },
+      ...EXTRA_ADMIN_MODULES.filter((mod) => mod.path !== 'services').map((mod) => ({
         path: mod.path,
         element: <ModuleWorkspacePage module={mod} />,
       })),

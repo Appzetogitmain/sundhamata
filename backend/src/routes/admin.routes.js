@@ -24,6 +24,14 @@ import { createOfferSchema, updateOfferSchema } from '../validators/offer.valida
 import { updateSettingsSchema } from '../validators/settings.validators.js';
 import { changeOwnPasswordSchema, updateOwnAdminSchema } from '../validators/auth.validators.js';
 import { listInquiriesQuerySchema, updateInquirySchema } from '../validators/inquiry.validators.js';
+import {
+  createRepairJobSchema,
+  inquiryIdParamsSchema,
+  listRepairsQuerySchema,
+  updateRepairJobSchema,
+  updateRepairStatusSchema,
+} from '../validators/repair.validators.js';
+import { createStaffSchema, listStaffQuerySchema, updateStaffSchema } from '../validators/staff.validators.js';
 import { updateStartupAdSchema } from '../validators/startupAd.validators.js';
 import { legalKeyParamsSchema, updateLegalSchema } from '../validators/legal.validators.js';
 import {
@@ -56,6 +64,7 @@ export const createAdminRouter = () => {
   router.get('/dashboard', can(P.DASHBOARD_READ), admin.getDashboard);
   router.get('/activity', can(P.DASHBOARD_READ), validate({ query: activityQuerySchema }), admin.getActivity);
   router.get('/reports/summary', can(P.REPORTS_READ), admin.getReportSummary);
+  router.get('/reports/export', can(P.REPORTS_READ), admin.exportReportExcel);
 
   router.get('/customers', can(P.CUSTOMERS_READ), validate({ query: listCustomersQuerySchema }), admin.listCustomers);
   router.post('/customers', can(P.CUSTOMERS_WRITE), validate({ body: adminCreateCustomerSchema }), admin.createCustomer);
@@ -182,6 +191,42 @@ export const createAdminRouter = () => {
     admin.updateInquiry
   );
   router.delete('/inquiries/:id', can(P.CUSTOMERS_WRITE), validate({ params: idParamsSchema }), admin.deleteInquiry);
+
+  // Repairing & Service job cards
+  router.get('/repairs', can(P.PURCHASES_READ), validate({ query: listRepairsQuerySchema }), admin.listRepairs);
+  router.post('/repairs', can(P.PURCHASES_WRITE), validate({ body: createRepairJobSchema }), admin.createRepair);
+  router.post(
+    '/repairs/from-inquiry/:inquiryId',
+    can(P.PURCHASES_WRITE),
+    validate({ params: inquiryIdParamsSchema }),
+    admin.createRepairFromInquiry
+  );
+  router.get('/repairs/:id', can(P.PURCHASES_READ), validate({ params: idParamsSchema }), admin.getRepair);
+  router.patch(
+    '/repairs/:id',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: updateRepairJobSchema }),
+    admin.updateRepair
+  );
+  router.patch(
+    '/repairs/:id/status',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: updateRepairStatusSchema }),
+    admin.updateRepairStatus
+  );
+  router.delete('/repairs/:id', can(P.PURCHASES_DELETE), validate({ params: idParamsSchema }), admin.deleteRepair);
+
+  // Staff & Permissions (reuses Admin model with scoped roles)
+  router.get('/staff', can(P.STAFF_READ), validate({ query: listStaffQuerySchema }), admin.listStaff);
+  router.get('/staff/roles', can(P.STAFF_READ), admin.listStaffRoles);
+  router.get('/staff/technicians', can(P.PURCHASES_READ), admin.listTechnicians);
+  router.post('/staff', can(P.STAFF_WRITE), validate({ body: createStaffSchema }), admin.createStaff);
+  router.patch(
+    '/staff/:id',
+    can(P.STAFF_WRITE),
+    validate({ params: idParamsSchema, body: updateStaffSchema }),
+    admin.updateStaff
+  );
 
   // Advertisement poster shown when the customer app opens
   router.get('/startup-ad', can(P.SETTINGS_READ), admin.getStartupAd);

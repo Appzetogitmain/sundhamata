@@ -14,12 +14,8 @@ import {
   Truck,
   Plus,
   ArrowRight,
-  Smartphone,
-  Cable,
-  Headphones,
-  BatteryCharging,
-  Ear,
   TrendingUp,
+  TrendingDown,
 } from 'lucide-react';
 import { adminDashboardService } from '../../../services/adminDashboardService';
 import { DashboardSkeleton } from '../components/SkeletonLoaders';
@@ -29,58 +25,20 @@ import { SalesAnalyticsChart } from '../components/charts/SalesAnalyticsChart';
 import { PurchaseVsSalesChart } from '../components/charts/PurchaseVsSalesChart';
 import { ServiceJobsDonutChart } from '../components/charts/ServiceJobsDonutChart';
 
-const PERIOD_TABS = ['Today', 'This Week', 'This Month', 'This Year'];
-const ANALYTICS_RANGES = ['Last 7 Days', 'Last 30 Days', 'Last 6 Months'];
-
-const DEFAULT_DAILY_TREND = [
-  { label: '18 Dec', sales: 18500, purchase: 12000 },
-  { label: '19 Dec', sales: 29400, purchase: 18500 },
-  { label: '20 Dec', sales: 19200, purchase: 14000 },
-  { label: '21 Dec', sales: 35600, purchase: 22000 },
-  { label: '22 Dec', sales: 26800, purchase: 19500 },
-  { label: '23 Dec', sales: 51200, purchase: 33000 },
-  { label: '24 Dec', sales: 45850, purchase: 28400 },
+const PERIOD_TABS = [
+  { label: 'Today', key: 'today', prevLabel: 'vs Yesterday' },
+  { label: 'This Week', key: 'week', prevLabel: 'vs Last Week' },
+  { label: 'This Month', key: 'month', prevLabel: 'vs Last Month' },
+  { label: 'This Year', key: 'year', prevLabel: 'vs Last Year' },
 ];
 
-const DEFAULT_PURCHASE_VS_SALES = [
-  { label: '18 Dec', sales: 41000, purchase: 27000 },
-  { label: '19 Dec', sales: 34000, purchase: 22500 },
-  { label: '20 Dec', sales: 47000, purchase: 29500 },
-  { label: '21 Dec', sales: 34500, purchase: 24500 },
-  { label: '22 Dec', sales: 48000, purchase: 31000 },
-  { label: '23 Dec', sales: 69000, purchase: 42000 },
-  { label: '24 Dec', sales: 48500, purchase: 31000 },
-];
-
-const FALLBACK_RECENT_SALES = [
-  { id: 'ref-1', invoiceNumber: 'SMS-25684', customerName: 'Rahul Sharma', itemsLabel: 'Mobile (1)', amount: 16999, paymentMode: 'UPI', paymentStatus: 'Completed' },
-  { id: 'ref-2', invoiceNumber: 'SMS-25683', customerName: 'Kiran Patel', itemsLabel: 'Accessories (3)', amount: 1499, paymentMode: 'Cash', paymentStatus: 'Completed' },
-  { id: 'ref-3', invoiceNumber: 'SMS-25682', customerName: 'Mehul Suthar', itemsLabel: 'Watch (1)', amount: 499, paymentMode: 'Card', paymentStatus: 'Completed' },
-  { id: 'ref-4', invoiceNumber: 'SMS-25681', customerName: 'Pooja Dave', itemsLabel: 'Buds (1), Glass (1)', amount: 798, paymentMode: 'UPI', paymentStatus: 'Completed' },
-  { id: 'ref-5', invoiceNumber: 'SMS-25680', customerName: 'Amit Prajapati', itemsLabel: 'Power Bank (1)', amount: 1599, paymentMode: 'Cash', paymentStatus: 'Completed' },
-];
-
-const LOW_STOCK_ITEMS = [
-  { name: 'Tempered Glass (6D)', stock: 12, min: 50, icon: Smartphone },
-  { name: 'Type-C Cable', stock: 18, min: 50, icon: Cable },
-  { name: 'Bluetooth Neckband', stock: 7, min: 20, icon: Headphones },
-  { name: 'Power Bank 10,000 mAh', stock: 9, min: 25, icon: BatteryCharging },
-  { name: 'Bluetooth Buds', stock: 14, min: 30, icon: Ear },
-];
-
-const TOP_ACCESSORIES = [
-  { name: 'Bluetooth Buds', qty: 42, sales: 8358, icon: Ear },
-  { name: 'Tempered Glass (6D)', qty: 76, sales: 7524, icon: Smartphone },
-  { name: 'Neckband', qty: 38, sales: 5662, icon: Headphones },
-  { name: 'Power Bank', qty: 27, sales: 10773, icon: BatteryCharging },
-  { name: 'Type-C Cable', qty: 65, sales: 4485, icon: Cable },
-];
+const ANALYTICS_RANGES = ['Last 7 Days', 'Last 30 Days', 'Last 6 Months', 'Last 1 Year'];
 
 const SERVICE_JOB_SEGMENTS = [
-  { label: 'Completed', value: 28, color: '#22C55E' },
-  { label: 'In Progress', value: 12, color: '#3B82F6' },
-  { label: 'Pending', value: 5, color: '#F59E0B' },
-  { label: 'Hold', value: 3, color: '#EF4444' },
+  { label: 'Completed', value: 0, color: '#22C55E' },
+  { label: 'In Progress', value: 0, color: '#3B82F6' },
+  { label: 'Pending', value: 0, color: '#F59E0B' },
+  { label: 'Hold', value: 0, color: '#EF4444' },
 ];
 
 const PAYMENT_STATUS_STYLE = {
@@ -88,19 +46,20 @@ const PAYMENT_STATUS_STYLE = {
   paid: 'bg-emerald-50 text-emerald-700',
   pending: 'bg-amber-50 text-amber-700',
   partial: 'bg-sky-50 text-sky-700',
+  cancelled: 'bg-rose-50 text-rose-700',
   failed: 'bg-rose-50 text-rose-700',
 };
 
-const formatTodayLabel = () => {
-  try {
-    return new Date().toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    });
-  } catch {
-    return '24 Dec 2026';
-  }
+const formatTodayLabel = () =>
+  new Date().toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+
+const computeGrowthPercent = (current, previous) => {
+  if (!previous) return null;
+  return ((current - previous) / previous) * 100;
 };
 
 export const DashboardPage = () => {
@@ -111,13 +70,17 @@ export const DashboardPage = () => {
   const [analyticsRange, setAnalyticsRange] = useState('Last 7 Days');
   const [stats, setStats] = useState({
     totalCustomers: 0,
+    totalProducts: 0,
     totalPurchases: 0,
     monthSales: 0,
     totalSales: 0,
     pointsIssued: 0,
+    pointsOutstanding: 0,
   });
+  const [periods, setPeriods] = useState(null);
   const [recentPurchases, setRecentPurchases] = useState([]);
   const [revenueTrendsByTimeframe, setRevenueTrendsByTimeframe] = useState({});
+  const [topAccessories, setTopAccessories] = useState([]);
   const [sparklines, setSparklines] = useState(null);
   const [loadError, setLoadError] = useState('');
 
@@ -127,7 +90,9 @@ export const DashboardPage = () => {
     try {
       const dashboard = await adminDashboardService.getDashboard();
       if (dashboard?.stats) setStats(dashboard.stats);
+      setPeriods(dashboard?.periods || null);
       setRevenueTrendsByTimeframe(dashboard?.revenueTrends || {});
+      setTopAccessories(Array.isArray(dashboard?.topAccessories) ? dashboard.topAccessories : []);
       setSparklines(dashboard?.sparklines || null);
       setRecentPurchases(Array.isArray(dashboard?.recentPurchases) ? dashboard.recentPurchases : []);
     } catch (err) {
@@ -141,88 +106,89 @@ export const DashboardPage = () => {
     loadDashboardData();
   }, []);
 
-  // Derive Sales Analytics series from selected range (use live API data for 30d/6m when available)
+  const selectedPeriodMeta = PERIOD_TABS.find((t) => t.label === activePeriod) || PERIOD_TABS[0];
+  const periodStats = periods?.[selectedPeriodMeta.key] || {
+    sales: selectedPeriodMeta.key === 'month' ? stats.monthSales : 0,
+    orders: 0,
+    previousSales: 0,
+    newCustomers: 0,
+  };
+
+  const salesGrowth = computeGrowthPercent(periodStats.sales, periodStats.previousSales);
+  const kpiPrefix = activePeriod === 'Today' ? "Today's" : `${activePeriod.replace('This ', '')}'s`;
+
   const salesAnalyticsSeries = useMemo(() => {
-    if (analyticsRange === 'Last 30 Days') {
-      const live = revenueTrendsByTimeframe['30 Days'];
-      if (Array.isArray(live) && live.length > 1) return live;
-    }
-    if (analyticsRange === 'Last 6 Months') {
-      const live = revenueTrendsByTimeframe['6 Months'];
-      if (Array.isArray(live) && live.length > 1) return live;
-    }
-    return DEFAULT_DAILY_TREND.map((d) => ({ label: d.label, value: d.sales }));
+    const keyMap = {
+      'Last 7 Days': '7 Days',
+      'Last 30 Days': '30 Days',
+      'Last 6 Months': '6 Months',
+      'Last 1 Year': '1 Year',
+    };
+    return revenueTrendsByTimeframe[keyMap[analyticsRange]] || [];
   }, [analyticsRange, revenueTrendsByTimeframe]);
 
-  // Display real recent sales if present; fall back to clean reference rows when empty
-  const recentRows = useMemo(() => {
-    if (recentPurchases.length > 0) {
-      return recentPurchases.slice(0, 5).map((p) => ({
+  const purchaseVsSalesSeries = useMemo(() => {
+    const base = revenueTrendsByTimeframe['7 Days'] || [];
+    return base.map((point) => ({
+      label: point.label,
+      sales: point.value,
+      purchase: 0,
+    }));
+  }, [revenueTrendsByTimeframe]);
+
+  const recentRows = useMemo(
+    () =>
+      recentPurchases.slice(0, 5).map((p) => ({
         id: p.id,
-        isLive: true,
         invoiceNumber: p.invoiceNumber || '—',
         customerName: p.customerName || 'Customer',
         itemsLabel: p.product?.name || 'Item',
         amount: p.amount ?? 0,
-        paymentMode: p.paymentMethod || p.paymentMode || 'UPI',
+        paymentMode: p.paymentMethod || p.paymentMode || '—',
         paymentStatus: p.paymentStatus || 'Completed',
-      }));
-    }
-    return FALLBACK_RECENT_SALES.map((r) => ({ ...r, isLive: false }));
-  }, [recentPurchases]);
-
-  const totalCustomersDisplay =
-    stats.totalCustomers > 0 ? stats.totalCustomers.toLocaleString('en-IN') : '2,480';
-
-  const periodFactor =
-    activePeriod === 'This Week' ? 6.2 : activePeriod === 'This Month' ? 24 : activePeriod === 'This Year' ? 260 : 1;
-
-  const salesKpiValue = Math.round(
-    activePeriod === 'This Month' && stats.monthSales > 0 ? stats.monthSales : 45850 * periodFactor
+      })),
+    [recentPurchases]
   );
-  const purchaseKpiValue = Math.round(28400 * periodFactor);
-  const profitKpiValue = Math.round(12650 * periodFactor);
-  const kpiPrefix = activePeriod === 'Today' ? "Today's" : `${activePeriod.replace('This ', '')}'s`;
 
   const bottomSummaryCards = [
     {
       label: 'Total Products',
-      value: '2,956',
+      value: stats.totalProducts.toLocaleString('en-IN'),
       icon: Package,
       bg: 'bg-orange-50 text-orange-600 border-orange-100',
       to: '/admin/products',
     },
     {
       label: 'Low Stock',
-      value: '48',
+      value: '0',
       icon: AlertTriangle,
       bg: 'bg-rose-50 text-rose-600 border-rose-100',
       to: '/admin/inventory',
     },
     {
       label: 'Pending Purchase',
-      value: formatINR(125000),
+      value: formatINR(0),
       icon: ShoppingCart,
       bg: 'bg-sky-50 text-sky-600 border-sky-100',
-      to: '/admin/stock-purchases',
+      to: '/admin/purchase-orders',
     },
     {
       label: 'Outstanding (Customers)',
-      value: formatINR(82460),
+      value: formatINR(0),
       icon: Users,
       bg: 'bg-violet-50 text-violet-600 border-violet-100',
-      to: '/admin/accounts',
+      to: '/admin/customers',
     },
     {
       label: 'Outstanding (Vendors)',
-      value: formatINR(118200),
+      value: formatINR(0),
       icon: Truck,
       bg: 'bg-amber-50 text-amber-600 border-amber-100',
       to: '/admin/vendors',
     },
     {
       label: 'Active Service Jobs',
-      value: '48',
+      value: '0',
       icon: Wrench,
       bg: 'bg-emerald-50 text-emerald-600 border-emerald-100',
       to: '/admin/services',
@@ -258,16 +224,16 @@ export const DashboardPage = () => {
           <div className="inline-flex items-center p-0.5 rounded-lg bg-white border border-stone-200 shadow-2xs">
             {PERIOD_TABS.map((tab) => (
               <button
-                key={tab}
+                key={tab.label}
                 type="button"
-                onClick={() => setActivePeriod(tab)}
+                onClick={() => setActivePeriod(tab.label)}
                 className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                  activePeriod === tab
+                  activePeriod === tab.label
                     ? 'bg-orange-500 text-white shadow-2xs'
                     : 'text-stone-600 hover:text-stone-900 hover:bg-stone-50'
                 }`}
               >
-                {tab}
+                {tab.label}
               </button>
             ))}
           </div>
@@ -283,9 +249,9 @@ export const DashboardPage = () => {
         </div>
       )}
 
-      {/* Top Row: 4 Colorful Gradient KPI Cards */}
+      {/* Top Row: 4 Colorful Gradient KPI Cards (Actual Data) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* Today's Sales */}
+        {/* Sales */}
         <div className="relative overflow-hidden rounded-xl border border-orange-200/80 bg-gradient-to-br from-orange-50 via-white to-orange-50/40 p-4 shadow-2xs">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-orange-500 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -294,18 +260,33 @@ export const DashboardPage = () => {
             <div className="min-w-0">
               <p className="text-xs font-semibold text-stone-600 truncate">{kpiPrefix} Sales</p>
               <p className="text-2xl font-extrabold text-stone-900 tabular-nums leading-tight mt-0.5">
-                {formatINR(salesKpiValue)}
+                {formatINR(periodStats.sales)}
               </p>
             </div>
           </div>
           <div className="mt-2.5 flex items-end justify-between gap-2">
-            <p className="text-[11px] font-medium text-stone-600 flex items-center gap-1">
-              <TrendingUp className="w-3 h-3 text-emerald-600" />
-              <span className="font-semibold text-emerald-600">+12.4%</span>
-              <span>vs Yesterday</span>
+            <p className="text-[11px] font-medium text-stone-600 flex items-center gap-1 whitespace-nowrap">
+              {salesGrowth !== null ? (
+                <>
+                  {salesGrowth >= 0 ? (
+                    <TrendingUp className="w-3 h-3 text-emerald-600 shrink-0" />
+                  ) : (
+                    <TrendingDown className="w-3 h-3 text-rose-500 shrink-0" />
+                  )}
+                  <span className={`font-semibold ${salesGrowth >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+                    {salesGrowth >= 0 ? '+' : ''}
+                    {salesGrowth.toFixed(1)}%
+                  </span>
+                  <span>{selectedPeriodMeta.prevLabel}</span>
+                </>
+              ) : (
+                <span className="text-stone-500">
+                  {periodStats.orders} bill{periodStats.orders === 1 ? '' : 's'}
+                </span>
+              )}
             </p>
             <SparklineChart
-              data={sparklines?.sales?.length ? sparklines.sales : [18, 26, 22, 34, 30, 48, 45]}
+              data={sparklines?.sales ?? []}
               color="#F97316"
               width={72}
               height={24}
@@ -313,7 +294,7 @@ export const DashboardPage = () => {
           </div>
         </div>
 
-        {/* Today's Purchase */}
+        {/* Purchase (supplier purchases not tracked in backend yet) */}
         <div className="relative overflow-hidden rounded-xl border border-sky-200/80 bg-gradient-to-br from-sky-50 via-white to-sky-50/40 p-4 shadow-2xs">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-sky-500 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -322,18 +303,14 @@ export const DashboardPage = () => {
             <div className="min-w-0">
               <p className="text-xs font-semibold text-stone-600 truncate">{kpiPrefix} Purchase</p>
               <p className="text-2xl font-extrabold text-stone-900 tabular-nums leading-tight mt-0.5">
-                {formatINR(purchaseKpiValue)}
+                {formatINR(0)}
               </p>
             </div>
           </div>
           <div className="mt-2.5 flex items-end justify-between gap-2">
-            <p className="text-[11px] font-medium text-stone-600 flex items-center gap-1">
-              <TrendingUp className="w-3 h-3 text-rose-500" />
-              <span className="font-semibold text-rose-500">+6.8%</span>
-              <span>vs Yesterday</span>
-            </p>
+            <p className="text-[11px] font-medium text-stone-500">No supplier bills yet</p>
             <SparklineChart
-              data={sparklines?.purchases?.length ? sparklines.purchases : [14, 19, 17, 25, 22, 31, 28]}
+              data={sparklines?.purchases ?? []}
               color="#3B82F6"
               width={72}
               height={24}
@@ -341,7 +318,7 @@ export const DashboardPage = () => {
           </div>
         </div>
 
-        {/* Today's Profit */}
+        {/* Profit (cost price / expenses not tracked in backend yet) */}
         <div className="relative overflow-hidden rounded-xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50 via-white to-emerald-50/40 p-4 shadow-2xs">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-xl bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-xs">
@@ -350,18 +327,16 @@ export const DashboardPage = () => {
             <div className="min-w-0">
               <p className="text-xs font-semibold text-stone-600 truncate">{kpiPrefix} Profit</p>
               <p className="text-2xl font-extrabold text-stone-900 tabular-nums leading-tight mt-0.5">
-                {formatINR(profitKpiValue)}
+                {formatINR(0)}
               </p>
             </div>
           </div>
           <div className="mt-2.5 flex items-end justify-between gap-2">
-            <p className="text-[11px] font-medium text-stone-600 flex items-center gap-1">
-              <TrendingUp className="w-3 h-3 text-emerald-600" />
-              <span className="font-semibold text-emerald-600">+18.9%</span>
-              <span>vs Yesterday</span>
+            <p className="text-[11px] font-medium text-stone-500">
+              Total sales: {formatINR(stats.totalSales)}
             </p>
             <SparklineChart
-              data={[10, 14, 13, 18, 17, 24, 22]}
+              data={sparklines?.loyaltyPoints ?? []}
               color="#10B981"
               width={72}
               height={24}
@@ -378,13 +353,13 @@ export const DashboardPage = () => {
             <div className="min-w-0">
               <p className="text-xs font-semibold text-stone-600 truncate">Total Customers</p>
               <p className="text-2xl font-extrabold text-stone-900 tabular-nums leading-tight mt-0.5">
-                {totalCustomersDisplay}
+                {stats.totalCustomers.toLocaleString('en-IN')}
               </p>
             </div>
           </div>
           <div className="mt-2.5 flex items-center justify-between gap-2 relative z-10">
             <p className="text-[11px] font-medium text-stone-600">
-              <span className="font-semibold text-emerald-600">+56</span> New Customers ({activePeriod})
+              <span className="font-semibold text-emerald-600">+{periodStats.newCustomers}</span> New Customers ({activePeriod})
             </p>
           </div>
           <Users className="w-16 h-16 text-violet-200/50 absolute right-2 bottom-1 pointer-events-none" />
@@ -434,7 +409,7 @@ export const DashboardPage = () => {
               </span>
             </div>
           </div>
-          <PurchaseVsSalesChart data={DEFAULT_PURCHASE_VS_SALES} height={225} />
+          <PurchaseVsSalesChart data={purchaseVsSalesSeries} height={225} />
         </div>
       </div>
 
@@ -456,31 +431,43 @@ export const DashboardPage = () => {
               <ArrowRight className="w-3 h-3" />
             </button>
           </div>
-          <div className="p-4 space-y-2 flex-1">
-            <div className="flex items-center justify-between text-[10.5px] font-semibold text-stone-400 uppercase px-2">
-              <span>Product</span>
-              <span className="flex items-center gap-8">
-                <span>Qty</span>
-                <span className="w-16 text-right">Sales</span>
-              </span>
-            </div>
-            {TOP_ACCESSORIES.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.name} className="flex items-center justify-between gap-3 px-2 py-1.5 rounded-lg hover:bg-stone-50 transition-colors">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-stone-100 text-stone-600 flex items-center justify-center shrink-0">
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <span className="text-xs font-medium text-stone-800 truncate">{item.name}</span>
-                  </div>
-                  <div className="flex items-center gap-8 shrink-0 tabular-nums text-xs">
-                    <span className="text-stone-600 font-medium w-6 text-right">{item.qty}</span>
-                    <span className="font-semibold text-stone-900 w-16 text-right">{formatINR(item.sales)}</span>
-                  </div>
+          <div className="p-4 flex-1 flex flex-col">
+            {topAccessories.length === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center py-8 text-center text-stone-400">
+                <Package className="w-7 h-7 mb-2 opacity-60" />
+                <p className="text-xs font-medium text-stone-500">No accessory sales recorded yet</p>
+                <p className="text-[11px] text-stone-400 mt-0.5">
+                  Accessories sold via Add Sale will appear here automatically.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-[10.5px] font-semibold text-stone-400 uppercase px-2">
+                  <span>Product</span>
+                  <span className="flex items-center gap-8">
+                    <span>Qty</span>
+                    <span className="w-16 text-right">Sales</span>
+                  </span>
                 </div>
-              );
-            })}
+                {topAccessories.map((item) => (
+                  <div
+                    key={item.name}
+                    className="flex items-center justify-between gap-3 px-2 py-1.5 rounded-lg hover:bg-stone-50 transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-stone-100 text-stone-600 flex items-center justify-center shrink-0">
+                        <Package className="w-4 h-4" />
+                      </div>
+                      <span className="text-xs font-medium text-stone-800 truncate">{item.name}</span>
+                    </div>
+                    <div className="flex items-center gap-8 shrink-0 tabular-nums text-xs">
+                      <span className="text-stone-600 font-medium w-6 text-right">{item.qty}</span>
+                      <span className="font-semibold text-stone-900 w-16 text-right">{formatINR(item.sales)}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -523,52 +510,59 @@ export const DashboardPage = () => {
             </button>
           </div>
           <div className="overflow-x-auto flex-1">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="bg-stone-50/70 border-b border-stone-100 text-[10.5px] font-semibold text-stone-500">
-                  <th className="py-2.5 px-4">Invoice No.</th>
-                  <th className="py-2.5 px-3">Customer</th>
-                  <th className="py-2.5 px-3">Items</th>
-                  <th className="py-2.5 px-3 text-right">Amount</th>
-                  <th className="py-2.5 px-3">Payment</th>
-                  <th className="py-2.5 px-4 text-right">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {recentRows.map((row) => {
-                  const statusKey = String(row.paymentStatus || 'completed').toLowerCase();
-                  const statusClass = PAYMENT_STATUS_STYLE[statusKey] || 'bg-emerald-50 text-emerald-700';
-                  return (
-                    <tr
-                      key={row.id}
-                      onClick={() => row.isLive && navigate(`/admin/purchases/${row.id}`)}
-                      className={`hover:bg-stone-50/70 transition-colors ${row.isLive ? 'cursor-pointer' : ''}`}
-                    >
-                      <td className="py-2.5 px-4 font-mono font-semibold text-stone-800 whitespace-nowrap">
-                        {row.invoiceNumber}
-                      </td>
-                      <td className="py-2.5 px-3 font-medium text-stone-800 whitespace-nowrap">
-                        {row.customerName}
-                      </td>
-                      <td className="py-2.5 px-3 text-stone-500 truncate max-w-[180px]">
-                        {row.itemsLabel}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-semibold text-stone-900 tabular-nums whitespace-nowrap">
-                        {formatINR(row.amount)}
-                      </td>
-                      <td className="py-2.5 px-3 text-stone-600 whitespace-nowrap">
-                        {row.paymentMode}
-                      </td>
-                      <td className="py-2.5 px-4 text-right whitespace-nowrap">
-                        <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold capitalize ${statusClass}`}>
-                          {row.paymentStatus}
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            {recentRows.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-10 text-center text-stone-400">
+                <ReceiptText className="w-7 h-7 mb-2 opacity-60" />
+                <p className="text-xs font-medium text-stone-500">No sales recorded yet</p>
+              </div>
+            ) : (
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-stone-50/70 border-b border-stone-100 text-[10.5px] font-semibold text-stone-500">
+                    <th className="py-2.5 px-4">Invoice No.</th>
+                    <th className="py-2.5 px-3">Customer</th>
+                    <th className="py-2.5 px-3">Items</th>
+                    <th className="py-2.5 px-3 text-right">Amount</th>
+                    <th className="py-2.5 px-3">Payment</th>
+                    <th className="py-2.5 px-4 text-right">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {recentRows.map((row) => {
+                    const statusKey = String(row.paymentStatus || 'completed').toLowerCase();
+                    const statusClass = PAYMENT_STATUS_STYLE[statusKey] || 'bg-emerald-50 text-emerald-700';
+                    return (
+                      <tr
+                        key={row.id}
+                        onClick={() => navigate(`/admin/purchases/${row.id}`)}
+                        className="hover:bg-stone-50/70 transition-colors cursor-pointer"
+                      >
+                        <td className="py-2.5 px-4 font-mono font-semibold text-stone-800 whitespace-nowrap">
+                          {row.invoiceNumber}
+                        </td>
+                        <td className="py-2.5 px-3 font-medium text-stone-800 whitespace-nowrap">
+                          {row.customerName}
+                        </td>
+                        <td className="py-2.5 px-3 text-stone-500 truncate max-w-[180px]">
+                          {row.itemsLabel}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-semibold text-stone-900 tabular-nums whitespace-nowrap">
+                          {formatINR(row.amount)}
+                        </td>
+                        <td className="py-2.5 px-3 text-stone-600 whitespace-nowrap">
+                          {row.paymentMode}
+                        </td>
+                        <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                          <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold capitalize ${statusClass}`}>
+                            {row.paymentStatus}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
         </div>
 
@@ -581,40 +575,19 @@ export const DashboardPage = () => {
             </div>
             <button
               type="button"
-              onClick={() => navigate('/admin/inventory')}
+              onClick={() => navigate('/admin/products')}
               className="text-[11px] font-semibold text-orange-600 hover:text-orange-700 inline-flex items-center gap-1 shrink-0 cursor-pointer"
             >
               <span>View All</span>
               <ArrowRight className="w-3 h-3" />
             </button>
           </div>
-          <div className="p-4 space-y-2 flex-1">
-            <div className="flex items-center justify-between text-[10.5px] font-semibold text-stone-400 uppercase px-1">
-              <span>Product</span>
-              <span className="flex items-center gap-6">
-                <span>Stock</span>
-                <span>Min.</span>
-              </span>
-            </div>
-            {LOW_STOCK_ITEMS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.name} className="flex items-center justify-between gap-2 px-1 py-1.5 rounded-lg hover:bg-stone-50 transition-colors">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-stone-100 text-stone-600 flex items-center justify-center shrink-0">
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <span className="text-xs font-medium text-stone-800 truncate">{item.name}</span>
-                  </div>
-                  <div className="flex items-center gap-5 shrink-0 tabular-nums">
-                    <span className="min-w-[28px] text-center px-2 py-0.5 rounded-full bg-rose-50 text-rose-600 text-[11px] font-bold">
-                      {item.stock}
-                    </span>
-                    <span className="w-6 text-right text-xs text-stone-500 font-medium">{item.min}</span>
-                  </div>
-                </div>
-              );
-            })}
+          <div className="p-4 flex-1 flex flex-col items-center justify-center text-center text-stone-400">
+            <AlertTriangle className="w-7 h-7 mb-2 opacity-60 text-amber-400" />
+            <p className="text-xs font-medium text-stone-500">No low stock alerts</p>
+            <p className="text-[11px] text-stone-400 mt-0.5">
+              Stock tracking will show alerts here once Inventory is connected.
+            </p>
           </div>
         </div>
       </div>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { CheckCircle2, MessageSquareText, Phone, RotateCcw, Search, StickyNote, Trash2, X } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { CheckCircle2, MessageSquareText, Phone, RotateCcw, Search, StickyNote, Trash2, Wrench, X } from 'lucide-react';
 import { adminInquiryService } from '../../../services/adminInquiryService';
+import { adminRepairService } from '../../../services/adminRepairService';
 import {
   ACCESSORY_TYPE_LABELS,
   SERVICE_DEVICE_LABELS,
@@ -99,6 +100,7 @@ const NoteForm = ({ inquiry, onClose, onSaved }) => {
 
 /** Leads: inquiries customers send from the app (Home / Profile → Make an Inquiry) */
 export const LeadsPage = () => {
+  const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('open');
@@ -365,6 +367,25 @@ export const LeadsPage = () => {
                     </div>
                   </td>
                   <td className="py-3 px-5 text-right whitespace-nowrap">
+                    {inq.category === 'service' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            const job = await adminRepairService.createFromInquiry(inq.id);
+                            showSuccess('Job Card Created', `${job.jobCode} created from ${inq.leadCode || 'lead'}.`);
+                            navigate(`/admin/services/${job.id}`);
+                          } catch (err) {
+                            showError('Could not create job card', err.message || 'Already converted or failed.');
+                          }
+                        }}
+                        className="p-1.5 text-violet-600 hover:text-violet-800 rounded-md hover:bg-violet-50 cursor-pointer"
+                        aria-label="Create repair job card"
+                        title="Create repair job card"
+                      >
+                        <Wrench className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       onClick={() => setNoting(inq)}
                       className="p-1.5 text-stone-400 hover:text-brand-700 rounded-md hover:bg-stone-100 cursor-pointer"

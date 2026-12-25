@@ -1,0 +1,414 @@
+import { Customer, Inquiry, Purchase, RepairJob, nextSequence } from '../models/index.js';
+import {
+  ACTIVE_REPAIR_STATUSES,
+  REPAIR_SEQUENCE,
+  formatRepairCode,
+  parseRepairCode,
+} from '../models/RepairJob.js';
+import { ApiError } from '../utils/ApiError.js';
+import { buildPagination, containsRegex, paginated } from '../utils/query.js';
+import { notifyCustomer } from './push.service.js';
+
+const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
+
+const CUSTOMER_FIELDS = 'name mobile customerCode';
+const STATUS_LABELS = Object.freeze({
+  received: 'Received',
+  diagnosis: 'Under Diagnosis',
+  approved: 'Estimate Approved',
+  repairing: 'Repairing',
+  ready: 'Ready for Pickup',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+});
+
+const computeParts = (parts = []) =>
+  parts.map((p) => {
+    const qty = Number(p.qty) || 1;
+    const rate = roundMoney(p.rate);
+    return {
+      name: String(p.name).trim(),
+      qty,
+      rate,
+      amount: roundMoney(qty * rate),
+    };
+  });
+
+const computeTotals = (job) => {
+  const partsTotal = roundMoney((job.parts ?? []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0));
+  const labourCharge = roundMoney(job.labourCharge ?? 0);
+  const totalAmount = roundMoney(partsTotal + labourCharge);
+  const advancePaid = roundMoney(job.advancePaid ?? 0);
+  const balanceDue = roundMoney(Math.max(0, totalAmount - advancePaid));
+  return { partsTotal, labourCharge, totalAmount, advancePaid, balanceDue };
+};
+
+export const serializeRepairJob = (job, { audience = 'admin' } = {}) => {
+  const c = job.customerId;
+  const totals = computeTotals(job);
+  const base = {
+    id: job._id.toString(),
+    jobCode: formatRepairCode(job.jobNumber),
+    jobNumber: job.jobNumber,
+    inquiryId: job.inquiryId ? job.inquiryId.toString() : null,
+    device: {
+      type: job.device?.type ?? 'mobile',
+      brand: job.device?.brand ?? '',
+      model: job.device?.model ?? '',
+      imei: job.device?.imei ?? null,
+      serialNumber: job.device?.serialNumber ?? null,
+      color: job.device?.color ?? null,
+      condition: job.device?.condition ?? null,
+      accessories: job.device?.accessories ?? [],
+      ...(audience === 'admin' ? { passcodeNote: job.device?.passcodeNote ?? null } : {}),
+    },
+    issue: {
+      problem: job.issue?.problem ?? '',
+      details: job.issue?.details ?? null,
+      diagnosis: job.issue?.diagnosis ?? null,
+    },
+    assignedTechnician: job.assignedTechnician ?? null,
+    status: job.status,
+    statusLabel: STATUS_LABELS[job.status] ?? job.status,
+    statusHistory: (job.statusHistory ?? []).map((entry) => ({
+      status: entry.status,
+      label: STATUS_LABELS[entry.status] ?? entry.status,
+      note: entry.note ?? null,
+      at: entry.at,
+    })),
+    estimate: {
+      amount: job.estimate?.amount ?? null,
+      expectedDate: job.estimate?.expectedDate ?? null,
+      approved: job.estimate?.approved ?? null,
+      approvedAt: job.estimate?.approvedAt ?? null,
+    },
+    parts: (job.parts ?? []).map((p) => ({
+      name: p.name,
+      qty: p.qty,
+      rate: p.rate,
+      amount: p.amount,
+    })),
+    totals,
+    billing: {
+      purchaseId: job.purchaseId ? job.purchaseId.toString() : null,
+      invoiceNumber: job.invoiceNumber ?? null,
+      billedAt: job.billedAt ?? null,
+      isBilled: Boolean(job.purchaseId),
+    },
+    deliveredAt: job.deliveredAt ?? null,
+    createdAt: job.createdAt,
+    updatedAt: job.updatedAt,
+  };
+
+  if (audience !== 'admin') return base;
+  return {
+    ...base,
+    notes: job.notes ?? null,
+    customer:
+      c && typeof c === 'object' && c.name !== undefined
+        ? { id: c._id.toString(), name: c.name, mobile: c.mobile, customerCode: c.customerCode }
+        : null,
+    customerId: c && typeof c === 'object' && c._id ? c._id.toString() : job.customerId?.toString?.() ?? null,
+  };
+};
+
+const populateJob = (query) => query.populate('customerId', CUSTOMER_FIELDS);
+
+export const createRepairJob = async (input, admin) => {
+  const customer = await Customer.findById(input.customerId).lean();
+  if (!customer) throw ApiError.notFound('Customer not found');
+
+  const parts = computeParts(input.parts ?? []);
+  const jobNumber = await nextSequence(REPAIR_SEQUENCE);
+  const now = new Date();
+
+  const job = await RepairJob.create({
+    jobNumber,
+    customerId: customer._id,
+    device: {
+      ...input.device,
+      imei: input.device.imei ?? null,
+      serialNumber: input.device.serialNumber ?? null,
+      color: input.device.color ?? null,
+      condition: input.device.condition ?? null,
+      passcodeNote: input.device.passcodeNote ?? null,
+      accessories: input.device.accessories ?? [],
+    },
+    issue: {
+      problem: input.issue.problem,
+      details: input.issue.details ?? null,
+      diagnosis: input.issue.diagnosis ?? null,
+    },
+    assignedTechnician: input.assignedTechnician ?? null,
+    status: 'received',
+    statusHistory: [{ status: 'received', note: 'Job card created', at: now, by: admin._id }],
+    estimate: {
+      amount: input.estimate?.amount ?? null,
+      expectedDate: input.estimate?.expectedDate ?? null,
+      approved: null,
+      approvedAt: null,
+    },
+    parts,
+    labourCharge: roundMoney(input.labourCharge ?? 0),
+    advancePaid: roundMoney(input.advancePaid ?? 0),
+    notes: input.notes ?? null,
+    createdBy: admin._id,
+    updatedBy: admin._id,
+  });
+
+  const jobCode = formatRepairCode(job.jobNumber);
+  notifyCustomer(customer._id, {
+    title: `Repair Job ${jobCode} Created`,
+    body: `We received your ${job.device.brand} ${job.device.model} for repair.`,
+    link: '/inquiry',
+    data: { type: 'repair', repairJobId: job._id.toString(), status: 'received' },
+  });
+
+  const populated = await populateJob(RepairJob.findById(job._id)).lean();
+  return serializeRepairJob(populated);
+};
+
+export const createRepairJobFromInquiry = async (inquiryId, admin) => {
+  const inquiry = await Inquiry.findById(inquiryId).lean();
+  if (!inquiry) throw ApiError.notFound('Inquiry not found');
+  if (inquiry.category !== 'service') {
+    throw ApiError.unprocessable('Only service inquiries can be converted into repair job cards');
+  }
+
+  const existing = await RepairJob.findOne({ inquiryId: inquiry._id }).lean();
+  if (existing) {
+    throw ApiError.conflict(`A job card (${formatRepairCode(existing.jobNumber)}) already exists for this inquiry`);
+  }
+
+  const brandModel = (inquiry.service?.brandModel || '').trim();
+  const [brandPart, ...rest] = brandModel.split(/\s+/);
+  const brand = brandPart || 'Unknown';
+  const model = rest.join(' ') || '—';
+
+  const jobNumber = await nextSequence(REPAIR_SEQUENCE);
+  const now = new Date();
+
+  const job = await RepairJob.create({
+    jobNumber,
+    customerId: inquiry.customerId,
+    inquiryId: inquiry._id,
+    device: {
+      type: inquiry.service?.device === 'computer' ? 'computer' : 'mobile',
+      brand,
+      model,
+      condition: null,
+      accessories: [],
+    },
+    issue: {
+      problem: inquiry.service?.problem || 'Service request',
+      details: [inquiry.service?.details, inquiry.message].filter(Boolean).join('\n') || null,
+      diagnosis: null,
+    },
+    status: 'received',
+    statusHistory: [{ status: 'received', note: 'Created from customer service inquiry', at: now, by: admin._id }],
+    createdBy: admin._id,
+    updatedBy: admin._id,
+  });
+
+  if (inquiry.status === 'new') {
+    await Inquiry.updateOne({ _id: inquiry._id }, { $set: { status: 'contacted', updatedBy: admin._id } });
+  }
+
+  const populated = await populateJob(RepairJob.findById(job._id)).lean();
+  return serializeRepairJob(populated);
+};
+
+export const listRepairJobs = async ({ page = 1, limit = 20, search, status = 'all' }) => {
+  const filter = {};
+  if (status === 'active') filter.status = { $in: ACTIVE_REPAIR_STATUSES };
+  else if (status !== 'all') filter.status = status;
+
+  if (search) {
+    const regex = containsRegex(search);
+    const customers = await Customer.find(
+      { $or: [{ name: regex }, { mobile: regex }, { customerCode: regex }] },
+      { _id: 1 }
+    )
+      .limit(200)
+      .lean();
+    const jobNumber = parseRepairCode(search);
+    filter.$or = [
+      ...(jobNumber ? [{ jobNumber }] : []),
+      { 'device.brand': regex },
+      { 'device.model': regex },
+      { 'device.imei': regex },
+      { 'issue.problem': regex },
+      { assignedTechnician: regex },
+      { invoiceNumber: regex },
+      { customerId: { $in: customers.map((c) => c._id) } },
+    ];
+  }
+
+  const { skip } = buildPagination({ page, limit });
+  const [items, total, counts] = await Promise.all([
+    populateJob(RepairJob.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit)).lean(),
+    RepairJob.countDocuments(filter),
+    RepairJob.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+  ]);
+
+  const byStatus = Object.fromEntries(counts.map((c) => [c._id, c.count]));
+  byStatus.active = ACTIVE_REPAIR_STATUSES.reduce((sum, key) => sum + (byStatus[key] ?? 0), 0);
+  byStatus.all = Object.values(counts).reduce((sum, c) => sum + c.count, 0);
+
+  return {
+    ...paginated(items.map((j) => serializeRepairJob(j)), { page, limit }, total),
+    counts: byStatus,
+  };
+};
+
+export const getRepairJob = async (id) => {
+  const job = await populateJob(RepairJob.findById(id)).lean();
+  if (!job) throw ApiError.notFound('Repair job card not found');
+  return serializeRepairJob(job);
+};
+
+export const updateRepairJob = async (id, patch, admin) => {
+  const job = await RepairJob.findById(id);
+  if (!job) throw ApiError.notFound('Repair job card not found');
+
+  if (patch.device) {
+    for (const [k, v] of Object.entries(patch.device)) {
+      if (v !== undefined) job.device[k] = v;
+    }
+  }
+  if (patch.issue) {
+    for (const [k, v] of Object.entries(patch.issue)) {
+      if (v !== undefined) job.issue[k] = v;
+    }
+  }
+  if (patch.assignedTechnician !== undefined) job.assignedTechnician = patch.assignedTechnician;
+  if (patch.estimate) {
+    if (patch.estimate.amount !== undefined) job.estimate.amount = patch.estimate.amount;
+    if (patch.estimate.expectedDate !== undefined) job.estimate.expectedDate = patch.estimate.expectedDate;
+    if (patch.estimate.approved !== undefined) {
+      job.estimate.approved = patch.estimate.approved;
+      job.estimate.approvedAt = patch.estimate.approved === true ? new Date() : null;
+    }
+  }
+  if (patch.parts !== undefined) job.parts = computeParts(patch.parts);
+  if (patch.labourCharge !== undefined) job.labourCharge = roundMoney(patch.labourCharge);
+  if (patch.advancePaid !== undefined) job.advancePaid = roundMoney(patch.advancePaid);
+  if (patch.notes !== undefined) job.notes = patch.notes;
+
+  job.updatedBy = admin._id;
+  await job.save();
+
+  const populated = await populateJob(RepairJob.findById(job._id)).lean();
+  return serializeRepairJob(populated);
+};
+
+export const updateRepairJobStatus = async (id, { status, note }, admin) => {
+  const job = await RepairJob.findById(id);
+  if (!job) throw ApiError.notFound('Repair job card not found');
+
+  const changed = job.status !== status;
+  if (!changed && !note) {
+    const populated = await populateJob(RepairJob.findById(job._id)).lean();
+    return serializeRepairJob(populated);
+  }
+
+  job.status = status;
+  job.statusHistory.push({ status, note: note ?? null, at: new Date(), by: admin._id });
+  if (status === 'delivered' && !job.deliveredAt) job.deliveredAt = new Date();
+  if (status === 'approved' && job.estimate.approved !== true) {
+    job.estimate.approved = true;
+    job.estimate.approvedAt = new Date();
+  }
+  job.updatedBy = admin._id;
+  await job.save();
+
+  if (changed) {
+    const jobCode = formatRepairCode(job.jobNumber);
+    notifyCustomer(job.customerId, {
+      title: `Repair ${jobCode}: ${STATUS_LABELS[status]}`,
+      body:
+        status === 'ready'
+          ? `Your ${job.device.brand} ${job.device.model} is ready for pickup!`
+          : `Status updated to ${STATUS_LABELS[status]}.${note ? ` ${note}` : ''}`,
+      link: '/inquiry',
+      data: { type: 'repair', repairJobId: job._id.toString(), status },
+    });
+  }
+
+  const populated = await populateJob(RepairJob.findById(job._id)).lean();
+  return serializeRepairJob(populated);
+};
+
+export const deleteRepairJob = async (id) => {
+  const job = await RepairJob.findById(id).lean();
+  if (!job) throw ApiError.notFound('Repair job card not found');
+  if (job.purchaseId) {
+    throw ApiError.conflict('Cannot delete a repair job card that has already been billed.');
+  }
+  await RepairJob.deleteOne({ _id: job._id });
+  return { deleted: true, jobCode: formatRepairCode(job.jobNumber) };
+};
+
+export const listCustomerRepairJobs = async (customerId) => {
+  const items = await RepairJob.find({ customerId }).sort({ createdAt: -1 }).limit(50).lean();
+  return items.map((j) => serializeRepairJob(j, { audience: 'customer' }));
+};
+
+export const getCustomerRepairJob = async (customerId, id) => {
+  const job = await RepairJob.findOne({ _id: id, customerId }).lean();
+  if (!job) throw ApiError.notFound('Repair job not found');
+  let bill = null;
+  if (job.purchaseId) {
+    const p = await Purchase.findById(job.purchaseId, { invoiceNumber: 1, pricing: 1, payment: 1, purchaseDate: 1 }).lean();
+    if (p) {
+      bill = {
+        id: p._id.toString(),
+        invoiceNumber: p.invoiceNumber,
+        finalAmount: p.pricing?.finalAmount ?? 0,
+        paymentStatus: p.payment?.status ?? 'Paid',
+        purchaseDate: p.purchaseDate,
+      };
+    }
+  }
+  return { ...serializeRepairJob(job, { audience: 'customer' }), bill };
+};
+
+/**
+ * Atomic helper called from purchase.service.js when creating a Sales bill for a repair job.
+ */
+export const linkRepairJobToPurchase = async ({ repairJobId, customerId, purchaseId, invoiceNumber, ctx }) => {
+  const { session, onRollback } = ctx;
+  const job = await RepairJob.findById(repairJobId).session(session);
+  if (!job) throw ApiError.notFound('Linked repair job card not found');
+  if (job.customerId.toString() !== customerId.toString()) {
+    throw ApiError.unprocessable('Repair job belongs to a different customer', [
+      { field: 'repairJobId', message: 'Repair job belongs to a different customer' },
+    ]);
+  }
+  if (job.purchaseId) {
+    throw ApiError.conflict(`Repair job ${formatRepairCode(job.jobNumber)} is already billed (${job.invoiceNumber}).`);
+  }
+  const previous = { purchaseId: job.purchaseId, invoiceNumber: job.invoiceNumber, billedAt: job.billedAt };
+  job.purchaseId = purchaseId;
+  job.invoiceNumber = invoiceNumber;
+  job.billedAt = new Date();
+  await job.save({ session });
+  onRollback(() => RepairJob.updateOne({ _id: job._id }, { $set: previous }));
+  const totals = computeTotals(job);
+  return {
+    jobCode: formatRepairCode(job.jobNumber),
+    partsTotal: totals.partsTotal,
+    labourCharge: totals.labourCharge,
+    advancePaid: totals.advancePaid,
+  };
+};
+
+/** Unlink repair job when its bill is permanently deleted. */
+export const unlinkRepairJobPurchase = async ({ purchaseIds, ctx }) => {
+  const { session } = ctx;
+  await RepairJob.updateMany(
+    { purchaseId: { $in: purchaseIds } },
+    { $set: { purchaseId: null, invoiceNumber: null, billedAt: null } },
+    { session }
+  );
+};

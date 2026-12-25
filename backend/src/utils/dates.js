@@ -50,6 +50,19 @@ export const monthsBetween = (from, to) => {
  * @returns {Array<{ label: string, start: Date, end: Date }>}
  */
 export const buildTrendBuckets = (range, now = new Date()) => {
+  if (range === '7d') {
+    return [6, 5, 4, 3, 2, 1, 0].map((daysAgo) => {
+      const start = startOfIstDay(now, -daysAgo);
+      const end = startOfIstDay(now, -daysAgo + 1);
+      const ist = toIst(start);
+      return {
+        label: `${String(ist.getUTCDate()).padStart(2, '0')} ${MONTH_LABELS[ist.getUTCMonth()]}`,
+        start,
+        end,
+      };
+    });
+  }
+
   if (range === '30d') {
     const endOfToday = startOfIstDay(now, 1);
     return [3, 2, 1, 0].map((weeksAgo, i) => ({

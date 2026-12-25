@@ -28,6 +28,19 @@ export const ReportsPage = () => {
   const [brandMarketShare, setBrandMarketShare] = useState([]);
   const [hourlyFootfall, setHourlyFootfall] = useState([]);
   const [loadError, setLoadError] = useState('');
+  const [exporting, setExporting] = useState(false);
+
+  const handleExport = async () => {
+    setExporting(true);
+    setLoadError('');
+    try {
+      await adminDashboardService.exportReportExcel();
+    } catch (err) {
+      setLoadError(err.message || 'Unable to export report.');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   useEffect(() => {
     const load = async () => {
@@ -66,11 +79,12 @@ export const ReportsPage = () => {
         </div>
 
         <button
-          onClick={() => alert('Exporting store sales report as CSV...')}
-          className="py-2 px-3.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-stone-700 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer self-start sm:self-auto shadow-2xs"
+          onClick={handleExport}
+          disabled={exporting}
+          className="py-2 px-3.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 disabled:opacity-60 text-stone-700 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:cursor-not-allowed self-start sm:self-auto shadow-2xs"
         >
           <Download className="w-3.5 h-3.5" />
-          <span>Export CSV</span>
+          <span>{exporting ? 'Exporting...' : 'Export Excel'}</span>
         </button>
       </div>
 

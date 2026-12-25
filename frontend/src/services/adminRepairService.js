@@ -1,0 +1,25 @@
+import { adminApi } from './api/apiClient';
+
+export const REPAIR_STATUS_META = {
+  received: { label: 'Received', color: 'bg-sky-50 text-sky-700 border-sky-200' },
+  diagnosis: { label: 'Diagnosis', color: 'bg-violet-50 text-violet-700 border-violet-200' },
+  approved: { label: 'Approved', color: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+  repairing: { label: 'Repairing', color: 'bg-amber-50 text-amber-700 border-amber-200' },
+  ready: { label: 'Ready', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  delivered: { label: 'Delivered', color: 'bg-stone-100 text-stone-700 border-stone-200' },
+  cancelled: { label: 'Cancelled', color: 'bg-rose-50 text-rose-700 border-rose-200' },
+};
+
+export const REPAIR_FLOW = ['received', 'approved', 'repairing', 'ready', 'delivered'];
+
+export const adminRepairService = {
+  list: (query) => adminApi.get('/admin/repairs', query),
+  get: (id) => adminApi.get(`/admin/repairs/${id}`).then((d) => d.repair),
+  create: (payload) => adminApi.post('/admin/repairs', payload).then((d) => d.repair),
+  createFromInquiry: (inquiryId) =>
+    adminApi.post(`/admin/repairs/from-inquiry/${inquiryId}`, {}).then((d) => d.repair),
+  update: (id, payload) => adminApi.patch(`/admin/repairs/${id}`, payload).then((d) => d.repair),
+  updateStatus: (id, status, note) =>
+    adminApi.patch(`/admin/repairs/${id}/status`, { status, note: note || undefined }).then((d) => d.repair),
+  remove: (id) => adminApi.delete(`/admin/repairs/${id}`),
+};

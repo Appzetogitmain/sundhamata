@@ -1,41 +1,34 @@
 import {
   Wrench,
-  RefreshCw,
+  Smartphone,
   Boxes,
   ShoppingCart,
-  Building2,
+  Truck,
   ShieldCheck,
   Headphones,
-  Wallet,
-  Receipt,
-  Landmark,
-  UserCheck,
-  CheckSquare,
-  Store,
-  Handshake,
   Globe,
-  Truck,
-  ShieldAlert,
-  CalendarClock,
-  Bot,
   BellRing,
+  Bot,
 } from 'lucide-react';
 
 /**
- * Additional admin sidebar sections from the Mobile Shop 360° reference
+ * Additional admin sidebar sections synced with the requested admin menu
  * that are NOT already covered by existing sidebar items.
  *
  * Existing items intentionally NOT duplicated here:
- * - Dashboard               -> Dashboard (/admin)
- * - POS & Billing           -> Sales (/admin/purchases) & Add Sale (/admin/purchases/new)
- * - Mobile Management       -> Products (/admin/products - Smartphones category)
- * - Accessories             -> Products (/admin/products - Accessories category)
- * - Customers CRM           -> Customers (/admin/customers)
- * - Leads & Follow-ups      -> Leads (/admin/leads)
- * - Loyalty & Membership    -> Loyalty Program (/admin/loyalty)
- * - Marketing & Campaigns   -> Coupons, Banners, Advertisement
- * - Reports & Analytics     -> Reports (/admin/reports)
- * - Settings & Security     -> Settings (/admin/settings)
+ * - Dashboard          -> Dashboard (/admin)
+ * - Customer           -> Customers (/admin/customers)
+ * - Sales              -> Sales (/admin/purchases)
+ * - Scan Coupon        -> Scan Coupon (/admin/scan)
+ * - Product            -> Products (/admin/products)
+ * - Coupons            -> Coupons (/admin/coupons)
+ * - Leads              -> Leads (/admin/leads)
+ * - Banner             -> Banners (/admin/banners)
+ * - Advertisement      -> Advertisement (/admin/advertisement)
+ * - T@P                -> Terms & Privacy (/admin/legal)
+ * - Loyalty Program    -> Loyalty Program (/admin/loyalty)
+ * - Report             -> Reports (/admin/reports)
+ * - Settings           -> Settings (/admin/settings)
  */
 export const EXTRA_ADMIN_MODULES = [
   {
@@ -59,83 +52,83 @@ export const EXTRA_ADMIN_MODULES = [
     ],
   },
   {
-    path: 'exchange',
-    to: '/admin/exchange',
-    label: 'Exchange & Buyback',
-    icon: RefreshCw,
+    path: 'refurbished',
+    to: '/admin/refurbished',
+    label: 'Refurbished Phones',
+    icon: Smartphone,
     group: 'Operations',
-    description: 'Manage old-device valuations, exchange trade-ins, buyback approvals, and resale grading.',
+    description: 'Manage pre-owned and refurbished smartphones, quality grading, IMEI logs, and warranty status.',
     stats: [
-      { label: 'Pending Valuations', value: '0' },
-      { label: 'Completed Buybacks', value: '0' },
-      { label: 'Total Exchange Value', value: '₹0' },
-      { label: 'Refurb Stock Ready', value: '0' },
+      { label: 'In Stock Units', value: '0' },
+      { label: 'Quality Check Pending', value: '0' },
+      { label: 'Sold This Month', value: '0' },
+      { label: 'Stock Value', value: '₹0' },
     ],
     features: [
-      'Device condition checklist & instant price estimation',
-      'ID proof & ownership verification records',
-      'Link trade-in credit directly to new phone bills',
-      'Track bought-back devices into refurb inventory',
+      'Track IMEI, battery health & condition grade (A/B/C)',
+      'Record buy-in source, refurbishment cost & selling price',
+      'Print device inspection checklists & warranty tags',
+      'Sync certified refurbished stock with sales & catalog',
     ],
   },
   {
     path: 'inventory',
     to: '/admin/inventory',
-    label: 'Inventory',
+    label: 'Stock Inventory',
     icon: Boxes,
-    group: 'Operations',
-    description: 'Monitor real-time stock quantities, low-stock alerts, IMEI/serial numbers, and stock audits.',
+    group: 'Inventory & Procurement',
+    description: 'Monitor real-time stock quantities, IMEI/serial numbers, low-stock alerts, and stock adjustments.',
     stats: [
-      { label: 'Total SKUs', value: '0' },
-      { label: 'Low Stock Alerts', value: '0' },
+      { label: 'Total Stock Units', value: '0' },
+      { label: 'Low Stock Items', value: '0' },
       { label: 'Out of Stock', value: '0' },
-      { label: 'Stock Value', value: '₹0' },
+      { label: 'Inventory Value', value: '₹0' },
     ],
     features: [
-      'IMEI / serial number tracking per unit',
-      'Configurable minimum stock reorder alerts',
-      'Manual stock adjustments with audit reasons',
-      'Dead stock & fast-moving item reports',
+      'Track SKU & IMEI-level stock across phones and accessories',
+      'Configure low-stock thresholds & reorder alerts',
+      'Log stock adjustments, damages & physical audits',
+      'View fast-moving and slow-moving item summaries',
     ],
   },
   {
-    path: 'stock-purchases',
-    to: '/admin/stock-purchases',
+    path: 'purchase-orders',
+    to: '/admin/purchase-orders',
     label: 'Purchase',
     icon: ShoppingCart,
-    group: 'Operations',
-    description: 'Create supplier purchase orders, record goods received, and track purchase bills.',
+    group: 'Inventory & Procurement',
+    description: 'Create purchase orders, record vendor bills, verify received stock, and track payment status.',
     stats: [
-      { label: 'Open POs', value: '0' },
-      { label: 'Received This Month', value: '0' },
-      { label: 'Pending Bills', value: '₹0' },
-      { label: 'Total Purchases', value: '₹0' },
+      { label: 'Open Purchase Orders', value: '0' },
+      { label: 'Pending Deliveries', value: '0' },
+      { label: 'Purchases This Month', value: '₹0' },
+      { label: 'Pending Payments', value: '₹0' },
     ],
     features: [
-      'Purchase orders (PO) & vendor approval workflow',
-      'GRN (Goods Receipt Note) with IMEI inward scan',
-      'Supplier invoice GST entry & payment status',
-      'Purchase returns & debit notes',
+      'Create & track purchase orders to vendors',
+      'Record incoming stock bills with GST & IMEI entry',
+      'Handle purchase returns and debit notes',
+      'Update inventory automatically on goods receipt',
     ],
   },
   {
     path: 'vendors',
     to: '/admin/vendors',
     label: 'Vendors',
-    icon: Building2,
-    group: 'Operations',
-    description: 'Maintain supplier profiles, GST details, contact numbers, and payable balances.',
+    icon: Truck,
+    group: 'Inventory & Procurement',
+    description: 'Maintain supplier profiles, GST details, contact records, purchase history, and payable balances.',
     stats: [
       { label: 'Active Vendors', value: '0' },
-      { label: 'Outstanding Payables', value: '₹0' },
+      { label: 'Total Payables', value: '₹0' },
       { label: 'Orders This Month', value: '0' },
-      { label: 'Overdue Payments', value: '0' },
+      { label: 'Due Soon', value: '0' },
     ],
     features: [
-      'Vendor directory with GSTIN, bank & payment terms',
-      'Supplier-wise purchase history & ledger',
-      'Outstanding payable reminders',
-      'Price comparison across distributors',
+      'Store vendor contact info, GSTIN & payment terms',
+      'View vendor-wise purchase history & bill ledger',
+      'Track outstanding dues and payment receipts',
+      'Compare supplier pricing across product categories',
     ],
   },
   {
@@ -179,146 +172,6 @@ export const EXTRA_ADMIN_MODULES = [
     ],
   },
   {
-    path: 'accounts',
-    to: '/admin/accounts',
-    label: 'Accounts & Finance',
-    icon: Wallet,
-    group: 'Finance',
-    description: 'Manage cash & bank ledgers, customer receivables, vendor payables, and profit & loss.',
-    stats: [
-      { label: 'Cash Balance', value: '₹0' },
-      { label: 'Bank Balance', value: '₹0' },
-      { label: 'Customer Receivables', value: '₹0' },
-      { label: 'Vendor Payables', value: '₹0' },
-    ],
-    features: [
-      'Daily cashbook, bank accounts & UPI reconciliation',
-      'Party-wise ledger statements (customers & vendors)',
-      'GST summary & input/output tax tracking',
-      'Monthly profit & loss snapshot',
-    ],
-  },
-  {
-    path: 'expenses',
-    to: '/admin/expenses',
-    label: 'Expenses',
-    icon: Receipt,
-    group: 'Finance',
-    description: 'Record daily store expenses such as rent, electricity, tea, courier, and salaries.',
-    stats: [
-      { label: 'Today Expenses', value: '₹0' },
-      { label: 'This Month', value: '₹0' },
-      { label: 'Pending Approvals', value: '0' },
-      { label: 'Top Category', value: '—' },
-    ],
-    features: [
-      'Categorized expense entries with receipt upload',
-      'Recurring expenses (rent, internet, utilities)',
-      'Payment mode breakdown (Cash, UPI, Bank)',
-      'Monthly expense vs budget tracking',
-    ],
-  },
-  {
-    path: 'finance-emi',
-    to: '/admin/finance-emi',
-    label: 'Finance & EMI',
-    icon: Landmark,
-    group: 'Finance',
-    description: 'Track financed phone sales, EMI partners, down payments, and payout settlements.',
-    stats: [
-      { label: 'Active EMI Cases', value: '0' },
-      { label: 'Financed Amount', value: '₹0' },
-      { label: 'Pending Settlements', value: '₹0' },
-      { label: 'Finance Partners', value: '0' },
-    ],
-    features: [
-      'Track Bajaj, HDB, HDFC, Home Credit & other partners',
-      'Record down payment, loan amount & tenure',
-      'Monitor bank/NBFC settlement status & deductions',
-      'Customer EMI due-date reminders',
-    ],
-  },
-  {
-    path: 'staff',
-    to: '/admin/staff',
-    label: 'Staff & HR',
-    icon: UserCheck,
-    group: 'Team & Expansion',
-    description: 'Manage store employees, roles, attendance, shifts, salaries, and sales incentives.',
-    stats: [
-      { label: 'Total Staff', value: '0' },
-      { label: 'Present Today', value: '0' },
-      { label: 'On Leave', value: '0' },
-      { label: 'Monthly Payroll', value: '₹0' },
-    ],
-    features: [
-      'Employee profiles, ID proofs & role permissions',
-      'Daily attendance & leave management',
-      'Salary slips, advances & deductions',
-      'Salesperson-wise commission & target tracking',
-    ],
-  },
-  {
-    path: 'tasks',
-    to: '/admin/tasks',
-    label: 'Task Management',
-    icon: CheckSquare,
-    group: 'Team & Expansion',
-    description: 'Assign daily checklists, follow-ups, stock counts, and operational tasks to staff.',
-    stats: [
-      { label: 'Open Tasks', value: '0' },
-      { label: 'Due Today', value: '0' },
-      { label: 'Overdue', value: '0' },
-      { label: 'Completed', value: '0' },
-    ],
-    features: [
-      'Create one-time & recurring store checklists',
-      'Assign tasks to staff with deadlines & priorities',
-      'Track completion status with timestamps',
-      'Daily opening & closing store task templates',
-    ],
-  },
-  {
-    path: 'branches',
-    to: '/admin/branches',
-    label: 'Multi-Branch',
-    icon: Store,
-    group: 'Team & Expansion',
-    description: 'Manage multiple store locations, inter-branch stock transfers, and branch comparisons.',
-    stats: [
-      { label: 'Total Branches', value: '1' },
-      { label: 'Pending Transfers', value: '0' },
-      { label: 'Branch Staff', value: '0' },
-      { label: 'Combined Sales', value: '₹0' },
-    ],
-    features: [
-      'Add & configure multiple retail branches',
-      'Branch-wise sales, stock & expense dashboards',
-      'Inter-branch stock transfer challans',
-      'Role-based access scoped to specific branches',
-    ],
-  },
-  {
-    path: 'franchise',
-    to: '/admin/franchise',
-    label: 'Franchise Management',
-    icon: Handshake,
-    group: 'Team & Expansion',
-    description: 'Manage franchise partners, agreements, royalties, onboarding, and compliance.',
-    stats: [
-      { label: 'Active Franchises', value: '0' },
-      { label: 'Applications', value: '0' },
-      { label: 'Royalty Due', value: '₹0' },
-      { label: 'Renewals Soon', value: '0' },
-    ],
-    features: [
-      'Franchise inquiry & onboarding pipeline',
-      'Agreement dates, territory & fee tracking',
-      'Automated monthly royalty calculation',
-      'Franchise performance scorecards',
-    ],
-  },
-  {
     path: 'ecommerce',
     to: '/admin/ecommerce',
     label: 'E-commerce',
@@ -339,86 +192,6 @@ export const EXTRA_ADMIN_MODULES = [
     ],
   },
   {
-    path: 'delivery',
-    to: '/admin/delivery',
-    label: 'Delivery Management',
-    icon: Truck,
-    group: 'Channels & Services',
-    description: 'Track home deliveries, courier partners, shipping labels, and cash-on-delivery settlements.',
-    stats: [
-      { label: 'Ready to Dispatch', value: '0' },
-      { label: 'In Transit', value: '0' },
-      { label: 'Delivered Today', value: '0' },
-      { label: 'COD Pending', value: '₹0' },
-    ],
-    features: [
-      'Assign local delivery riders or courier partners',
-      'Live shipment tracking & proof of delivery (OTP)',
-      'Courier AWB & shipping label management',
-      'COD cash collection reconciliation',
-    ],
-  },
-  {
-    path: 'insurance',
-    to: '/admin/insurance',
-    label: 'Insurance Management',
-    icon: ShieldAlert,
-    group: 'Channels & Services',
-    description: 'Sell device protection plans, track active policies, handle theft/damage claims, and renewals.',
-    stats: [
-      { label: 'Active Policies', value: '0' },
-      { label: 'Pending Claims', value: '0' },
-      { label: 'Claims Settled', value: '0' },
-      { label: 'Premium Collected', value: '₹0' },
-    ],
-    features: [
-      'Screen-damage & theft protection plan sales',
-      'Policy certificate generation linked to IMEI',
-      'Claim filing, document upload & status tracking',
-      'Insurance partner commission reports',
-    ],
-  },
-  {
-    path: 'rentals',
-    to: '/admin/rentals',
-    label: 'Rental Management',
-    icon: CalendarClock,
-    group: 'Channels & Services',
-    description: 'Manage rented phones/devices, rental agreements, security deposits, and return schedules.',
-    stats: [
-      { label: 'Active Rentals', value: '0' },
-      { label: 'Returns Due', value: '0' },
-      { label: 'Deposits Held', value: '₹0' },
-      { label: 'Rental Revenue', value: '₹0' },
-    ],
-    features: [
-      'Rental fleet availability & condition tracking',
-      'Security deposit collection & refund ledger',
-      'Daily / weekly / monthly rental agreements',
-      'Late-return fee calculations & reminders',
-    ],
-  },
-  {
-    path: 'ai-assistant',
-    to: '/admin/ai-assistant',
-    label: 'AI Business Assistant',
-    icon: Bot,
-    group: 'Intelligence & Automation',
-    description: 'Get smart insights on sales trends, restock suggestions, dead stock, and margin optimization.',
-    stats: [
-      { label: 'Insights Ready', value: '0' },
-      { label: 'Restock Alerts', value: '0' },
-      { label: 'Margin Tips', value: '0' },
-      { label: 'Reports Generated', value: '0' },
-    ],
-    features: [
-      'Natural-language Q&A on sales, profit & stock',
-      'Smart reorder recommendations based on demand',
-      'Identify slow-moving inventory & pricing gaps',
-      'Weekly executive business summaries',
-    ],
-  },
-  {
     path: 'automations',
     to: '/admin/automations',
     label: 'Notifications & Automation',
@@ -436,6 +209,26 @@ export const EXTRA_ADMIN_MODULES = [
       'Scheduled payment, EMI & birthday reminders',
       'WhatsApp, SMS & app push message templates',
       'Delivery logs & opt-out management',
+    ],
+  },
+  {
+    path: 'ai-assistant',
+    to: '/admin/ai-assistant',
+    label: 'AI Assistant',
+    icon: Bot,
+    group: 'Intelligence & Automation',
+    description: 'Ask questions about sales, inventory, customers, and repairs, and get smart business insights.',
+    stats: [
+      { label: 'Queries Today', value: '0' },
+      { label: 'Insights Generated', value: '0' },
+      { label: 'Pending Suggestions', value: '0' },
+      { label: 'Automations Triggered', value: '0' },
+    ],
+    features: [
+      'Ask natural-language questions on daily sales & profit',
+      'Low-stock, slow-moving item & reorder recommendations',
+      'Draft WhatsApp/SMS offers and customer follow-up messages',
+      'Summarize repair turnaround times & open complaints',
     ],
   },
 ];

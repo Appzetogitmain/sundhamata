@@ -95,6 +95,16 @@ export const serializePurchase = (p, { audience = 'admin' } = {}) => {
       lineCount: p.order?.lineCount ?? 1,
     },
     customerId: idOf(p.customerId),
+    repairJobId: p.repairJobId ? idOf(p.repairJobId) : null,
+    repair: p.repair
+      ? {
+          jobCode: p.repair.jobCode,
+          partsTotal: p.repair.partsTotal ?? 0,
+          labourCharge: p.repair.labourCharge ?? 0,
+          advancePaid: p.repair.advancePaid ?? 0,
+          balanceDue: p.repair.balanceDue ?? 0,
+        }
+      : null,
     category: p.category,
     product: {
       name: p.product.name,
