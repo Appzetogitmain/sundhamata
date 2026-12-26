@@ -43,6 +43,9 @@ const toTenDigits = (value) => {
 };
 const isValidMobile = (digits) => /^[6-9]\d{9}$/.test(digits);
 
+const capitalizeFirst = (value = '') =>
+  value.length > 0 ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+
 export const RecordPurchasePage = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -774,7 +777,7 @@ export const RecordPurchasePage = () => {
                       type="text"
                       value={newName}
                       onChange={(e) => {
-                        setNewName(e.target.value);
+                        setNewName(capitalizeFirst(e.target.value));
                         if (formErrors.newName) setFormErrors((prev) => ({ ...prev, newName: '' }));
                       }}
                       maxLength={80}
@@ -808,7 +811,7 @@ export const RecordPurchasePage = () => {
                   <p className="text-[11px] text-rose-600 mt-1">{formErrors.customer}</p>
                 )}
 
-                {(searchResults.length > 0 || isValidMobile(toTenDigits(searchQuery))) && (
+                {(searchResults.length > 0 || searchQuery.trim().length >= 2) && (
                   <div className="absolute left-0 right-0 top-full mt-1.5 z-20 bg-white border border-stone-200 rounded-lg shadow-lg max-h-60 overflow-y-auto divide-y divide-stone-100">
                     {searchResults.map((c) => (
                       <div
@@ -856,6 +859,41 @@ export const RecordPurchasePage = () => {
                               Bill to new customer +91 {toTenDigits(searchQuery)}
                             </span>
                             <span className="text-stone-500">No sign-up needed. They see it when they join the app.</span>
+                          </span>
+                        </button>
+                      )}
+                    {/* Searched by name and not found (or adding another customer with the same name) */}
+                    {!isValidMobile(toTenDigits(searchQuery)) &&
+                      searchQuery.trim().length >= 2 &&
+                      !searchResults.some(
+                        (c) => (c.name || '').trim().toLowerCase() === searchQuery.trim().toLowerCase()
+                      ) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const typedName = capitalizeFirst(searchQuery.trim());
+                            setCustomerMode('new');
+                            setNewName(typedName);
+                            setNewMobile('');
+                            setSearchQuery('');
+                            setSearchResults([]);
+                            setRedeemPoints('');
+                            setFormErrors((prev) => ({ ...prev, customer: '', newName: '' }));
+                          }}
+                          className="w-full p-3 text-left hover:bg-brand-50/60 cursor-pointer flex items-center gap-2.5 text-xs transition-colors"
+                        >
+                          <span className="w-7 h-7 rounded-md bg-brand-50 text-brand-700 flex items-center justify-center shrink-0">
+                            <UserPlus className="w-3.5 h-3.5" />
+                          </span>
+                          <span>
+                            <span className="font-medium text-stone-900 block">
+                              Add customer &ldquo;{searchQuery.trim()}&rdquo;
+                            </span>
+                            <span className="text-stone-500">
+                              {searchResults.length === 0
+                                ? 'No customer found — click to add with this name pre-filled.'
+                                : 'Switch to New customer with this name pre-filled.'}
+                            </span>
                           </span>
                         </button>
                       )}
