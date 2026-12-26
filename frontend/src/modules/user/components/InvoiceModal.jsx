@@ -256,8 +256,8 @@ export const InvoiceModal = ({ isOpen, onClose, purchase, customer }) => {
                           <span>Advance Paid:</span>
                           <span className="font-mono tabular-nums">−{formatINR(purchase.repair.advancePaid)}</span>
                         </div>
-                        <div className="w-44 flex justify-between text-[11px] font-bold text-stone-900 pt-1 border-t border-stone-200">
-                          <span>Balance Payable:</span>
+                        <div className="w-44 flex justify-between text-[11px] font-bold text-emerald-700 pt-1 border-t border-stone-200">
+                          <span>Paid at Delivery:</span>
                           <span className="font-mono tabular-nums">{formatINR(purchase.repair.balanceDue)}</span>
                         </div>
                       </>

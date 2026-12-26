@@ -812,8 +812,8 @@ export const PurchaseDetailPage = () => {
                           − {formatINR(purchase.repair.advancePaid)}
                         </span>
                       </div>
-                      <div className="flex items-center justify-between font-semibold text-stone-900 pt-1 border-t border-stone-100">
-                        <span>Balance Due / Paid at Delivery</span>
+                      <div className="flex items-center justify-between font-semibold text-emerald-700 pt-1 border-t border-stone-100">
+                        <span>Paid at Delivery</span>
                         <span className="tabular-nums">{formatINR(purchase.repair.balanceDue)}</span>
                       </div>
                     </>
