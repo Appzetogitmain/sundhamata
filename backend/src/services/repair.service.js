@@ -267,6 +267,34 @@ export const getRepairJob = async (id) => {
   return serializeRepairJob(job);
 };
 
+export const listProblemSuggestions = async ({ search, limit = 15 } = {}) => {
+  const match = {
+    'issue.problem': { $type: 'string', $ne: '' },
+  };
+  if (search) {
+    match['issue.problem'] = containsRegex(search);
+  }
+
+  const rows = await RepairJob.aggregate([
+    { $match: match },
+    { $sort: { createdAt: -1 } },
+    {
+      $group: {
+        _id: { $toLower: { $trim: { input: '$issue.problem' } } },
+        problem: { $first: { $trim: { input: '$issue.problem' } } },
+        count: { $sum: 1 },
+        lastUsedAt: { $max: '$createdAt' },
+      },
+    },
+    { $match: { _id: { $ne: '' } } },
+    { $sort: { count: -1, lastUsedAt: -1 } },
+    { $limit: limit },
+    { $project: { _id: 0, problem: 1, count: 1 } },
+  ]);
+
+  return { items: rows };
+};
+
 export const updateRepairJob = async (id, patch, admin) => {
   const job = await RepairJob.findById(id);
   if (!job) throw ApiError.notFound('Repair job card not found');

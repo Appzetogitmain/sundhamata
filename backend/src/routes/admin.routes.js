@@ -28,10 +28,16 @@ import {
   createRepairJobSchema,
   inquiryIdParamsSchema,
   listRepairsQuerySchema,
+  problemSuggestionsQuerySchema,
   updateRepairJobSchema,
   updateRepairStatusSchema,
 } from '../validators/repair.validators.js';
 import { createStaffSchema, listStaffQuerySchema, updateStaffSchema } from '../validators/staff.validators.js';
+import {
+  createRefurbishedSchema,
+  listRefurbishedQuerySchema,
+  updateRefurbishedSchema,
+} from '../validators/refurbished.validators.js';
 import { updateStartupAdSchema } from '../validators/startupAd.validators.js';
 import { legalKeyParamsSchema, updateLegalSchema } from '../validators/legal.validators.js';
 import {
@@ -194,6 +200,12 @@ export const createAdminRouter = () => {
 
   // Repairing & Service job cards
   router.get('/repairs', can(P.PURCHASES_READ), validate({ query: listRepairsQuerySchema }), admin.listRepairs);
+  router.get(
+    '/repairs/problem-suggestions',
+    can(P.PURCHASES_READ),
+    validate({ query: problemSuggestionsQuerySchema }),
+    admin.listRepairProblemSuggestions
+  );
   router.post('/repairs', can(P.PURCHASES_WRITE), validate({ body: createRepairJobSchema }), admin.createRepair);
   router.post(
     '/repairs/from-inquiry/:inquiryId',
@@ -215,6 +227,18 @@ export const createAdminRouter = () => {
     admin.updateRepairStatus
   );
   router.delete('/repairs/:id', can(P.PURCHASES_DELETE), validate({ params: idParamsSchema }), admin.deleteRepair);
+
+  // Refurbished Phones (IMEI-tracked pre-owned inventory)
+  router.get('/refurbished', can(P.PURCHASES_READ), validate({ query: listRefurbishedQuerySchema }), admin.listRefurbished);
+  router.post('/refurbished', can(P.PURCHASES_WRITE), validate({ body: createRefurbishedSchema }), admin.createRefurbished);
+  router.get('/refurbished/:id', can(P.PURCHASES_READ), validate({ params: idParamsSchema }), admin.getRefurbished);
+  router.patch(
+    '/refurbished/:id',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: updateRefurbishedSchema }),
+    admin.updateRefurbished
+  );
+  router.delete('/refurbished/:id', can(P.PURCHASES_DELETE), validate({ params: idParamsSchema }), admin.deleteRefurbished);
 
   // Staff & Permissions (reuses Admin model with scoped roles)
   router.get('/staff', can(P.STAFF_READ), validate({ query: listStaffQuerySchema }), admin.listStaff);

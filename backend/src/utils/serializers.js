@@ -105,6 +105,14 @@ export const serializePurchase = (p, { audience = 'admin' } = {}) => {
           balanceDue: p.repair.balanceDue ?? 0,
         }
       : null,
+    refurbishedPhoneId: p.refurbishedPhoneId ? idOf(p.refurbishedPhoneId) : null,
+    refurbished: p.refurbished
+      ? {
+          unitCode: p.refurbished.unitCode,
+          grade: p.refurbished.grade ?? null,
+          batteryHealth: p.refurbished.batteryHealth ?? null,
+        }
+      : null,
     category: p.category,
     product: {
       name: p.product.name,

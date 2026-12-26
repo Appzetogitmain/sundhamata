@@ -39,7 +39,7 @@ export const adminPurchaseService = {
    * server — any client estimate is display-only and never sent.
    * @param {{ items: Array<{ product, category, price, warranty }> }} bill
    */
-  async createPurchase({ customerId, newCustomer, couponCode, invoiceNumber, items, purchaseDate, paymentMethod, finance, paymentStatus = 'Paid', discount = 0, pointsToRedeem = 0, notes, repairJobId }) {
+  async createPurchase({ customerId, newCustomer, couponCode, invoiceNumber, items, purchaseDate, paymentMethod, finance, paymentStatus = 'Paid', discount = 0, pointsToRedeem = 0, notes, repairJobId, refurbishedPhoneId }) {
     const data = await adminApi.post('/admin/purchases', {
       // An existing customer, or { mobile, name? } of someone who has not signed up yet
       ...(newCustomer ? { newCustomer } : { customerId }),
@@ -86,6 +86,7 @@ export const adminPurchaseService = {
       ...(couponCode ? { couponCode } : {}),
       ...(notes ? { notes } : {}),
       ...(repairJobId ? { repairJobId } : {}),
+      ...(refurbishedPhoneId ? { refurbishedPhoneId } : {}),
     });
     return {
       ...toUiPurchase(data.purchase),

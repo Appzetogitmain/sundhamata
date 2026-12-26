@@ -745,6 +745,33 @@ export const PurchaseDetailPage = () => {
                 </span>
               </div>
 
+              {purchase.refurbished && (
+                <div className="pt-3 mt-2 border-t border-stone-200 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500">Refurbished Unit</span>
+                    {purchase.refurbishedPhoneId ? (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/admin/refurbished/${purchase.refurbishedPhoneId}`)}
+                        className="font-mono font-semibold text-brand-700 hover:underline cursor-pointer"
+                      >
+                        {purchase.refurbished.unitCode} (Grade {purchase.refurbished.grade})
+                      </button>
+                    ) : (
+                      <span className="font-mono font-semibold text-stone-800">
+                        {purchase.refurbished.unitCode} (Grade {purchase.refurbished.grade})
+                      </span>
+                    )}
+                  </div>
+                  {purchase.refurbished.batteryHealth != null && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500">Battery Health</span>
+                      <span className="font-medium text-stone-800">{purchase.refurbished.batteryHealth}%</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {purchase.repair && (
                 <div className="pt-3 mt-2 border-t border-stone-200 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between">

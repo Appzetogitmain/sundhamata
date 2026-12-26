@@ -14,6 +14,13 @@ export const REPAIR_FLOW = ['received', 'approved', 'repairing', 'ready', 'deliv
 
 export const adminRepairService = {
   list: (query) => adminApi.get('/admin/repairs', query),
+  problemSuggestions: (search, limit = 15) =>
+    adminApi
+      .get('/admin/repairs/problem-suggestions', {
+        ...(search ? { search } : {}),
+        limit,
+      })
+      .then((d) => d.items ?? []),
   get: (id) => adminApi.get(`/admin/repairs/${id}`).then((d) => d.repair),
   create: (payload) => adminApi.post('/admin/repairs', payload).then((d) => d.repair),
   createFromInquiry: (inquiryId) =>

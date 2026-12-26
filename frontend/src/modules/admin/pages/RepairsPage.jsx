@@ -15,6 +15,9 @@ import { adminStaffService } from '../../../services/adminStaffService';
 import { customerService } from '../../../services/customerService';
 import { formatDate, formatINR } from '../../../utils/formatters';
 import { useToast } from '../context/ToastContext';
+import { UnlockField } from '../components/UnlockField';
+import { ProblemAutocomplete } from '../components/ProblemAutocomplete';
+import { AccessoriesPicker } from '../components/AccessoriesPicker';
 
 const TABS = [
   { id: 'active', label: 'Active' },
@@ -28,7 +31,8 @@ const TABS = [
 
 const EMPTY_FORM = {
   customerId: '',
-  customerLabel: '',
+  customerName: '',
+  customerMobile: '',
   deviceType: 'mobile',
   brand: '',
   model: '',
@@ -81,14 +85,48 @@ const CreateJobModal = ({ onClose, onCreated }) => {
 
   const submit = async (e) => {
     e.preventDefault();
-    if (!form.customerId) {
-      showError('Customer Required', 'Please select a customer');
-      return;
+    let targetCustomerId = form.customerId;
+    const trimmedName = form.customerName.trim();
+    const cleanedMobile = form.customerMobile.replace(/\D/g, '').slice(0, 10);
+
+    if (!targetCustomerId) {
+      if (!trimmedName) {
+        showError('Customer Name Required', 'Select an existing customer or enter a new customer name.');
+        return;
+      }
+      if (!/^\d{10}$/.test(cleanedMobile)) {
+        showError('Invalid Mobile Number', 'Please enter a valid 10-digit mobile number.');
+        return;
+      }
     }
+
     setSaving(true);
     try {
+      if (!targetCustomerId) {
+        try {
+          const createdCustomer = await customerService.createCustomer({
+            name: trimmedName,
+            mobile: cleanedMobile,
+            interest: 'Service',
+          });
+          targetCustomerId = createdCustomer.id;
+        } catch (custErr) {
+          const msg = custErr.message || 'Could not create customer';
+          if (custErr.status === 409 || /already exists|duplicate/i.test(msg)) {
+            showError(
+              'Customer Already Exists',
+              `A customer with ${cleanedMobile} already exists. Please search and select them above.`
+            );
+            setCustQuery(cleanedMobile);
+            setSaving(false);
+            return;
+          }
+          throw custErr;
+        }
+      }
+
       const payload = {
-        customerId: form.customerId,
+        customerId: targetCustomerId,
         device: {
           type: form.deviceType,
           brand: form.brand.trim(),
@@ -138,52 +176,121 @@ const CreateJobModal = ({ onClose, onCreated }) => {
         </div>
 
         <form onSubmit={submit} className="p-5 space-y-4 overflow-y-auto text-xs">
-          {/* Customer picker */}
-          <div className="space-y-1 relative">
-            <label className="font-medium text-stone-700">Customer *</label>
-            {form.customerId ? (
-              <div className="flex items-center justify-between px-3 py-2 rounded-lg border border-brand-200 bg-brand-50/50">
-                <span className="font-medium text-stone-900">{form.customerLabel}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setForm((f) => ({ ...f, customerId: '', customerLabel: '' }));
-                    setCustQuery('');
-                  }}
-                  className="text-brand-700 hover:underline font-medium cursor-pointer"
-                >
-                  Change
-                </button>
+          {/* Customer search + auto-fill / new customer fields */}
+          <div className="space-y-3 p-3.5 rounded-xl border border-stone-200 bg-stone-50/60">
+            <div className="space-y-1 relative">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-medium text-stone-700">Search Existing Customer</label>
+                {form.customerId ? (
+                  <div className="flex items-center gap-2">
+                    <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-semibold">
+                      Existing customer
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm((f) => ({
+                          ...f,
+                          customerId: '',
+                          customerName: '',
+                          customerMobile: '',
+                        }));
+                        setCustQuery('');
+                      }}
+                      className="text-brand-700 hover:underline font-medium text-[11px] cursor-pointer"
+                    >
+                      Change
+                    </button>
+                  </div>
+                ) : (form.customerName.trim() || form.customerMobile.trim()) ? (
+                  <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-semibold">
+                    New customer
+                  </span>
+                ) : null}
               </div>
-            ) : (
-              <>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={custQuery}
+                  disabled={Boolean(form.customerId)}
                   onChange={(e) => setCustQuery(e.target.value)}
-                  placeholder="Search existing customer by name or 10-digit mobile..."
-                  className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                  placeholder={
+                    form.customerId
+                      ? 'Existing customer selected — click Change to pick another'
+                      : 'Search by name or 10-digit mobile...'
+                  }
+                  className="w-full pl-8 pr-3 py-2 border border-stone-300 rounded-lg bg-white disabled:bg-stone-100 disabled:text-stone-500 focus:outline-hidden focus:border-brand-600"
                 />
-                {custResults.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-lg shadow-lg z-20 max-h-48 overflow-y-auto">
-                    {custResults.map((c) => (
-                      <button
-                        key={c.id}
-                        type="button"
-                        onClick={() => {
-                          setForm((f) => ({ ...f, customerId: c.id, customerLabel: `${c.name} (${c.mobile})` }));
-                          setCustResults([]);
-                        }}
-                        className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between cursor-pointer border-b border-stone-100 last:border-0"
-                      >
-                        <span className="font-medium text-stone-900">{c.name}</span>
-                        <span className="text-stone-500">{c.mobile}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
+              </div>
+
+              {!form.customerId && custResults.length > 0 && (
+                <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-lg shadow-lg z-20 max-h-48 overflow-y-auto">
+                  {custResults.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        setForm((f) => ({
+                          ...f,
+                          customerId: c.id,
+                          customerName: c.name || '',
+                          customerMobile: c.mobile || '',
+                        }));
+                        setCustQuery('');
+                        setCustResults([]);
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between cursor-pointer border-b border-stone-100 last:border-0"
+                    >
+                      <span className="font-medium text-stone-900">{c.name}</span>
+                      <span className="text-stone-500 tabular-nums">{c.mobile}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Customer Name *</label>
+                <input
+                  required
+                  readOnly={Boolean(form.customerId)}
+                  value={form.customerName}
+                  onChange={(e) => setForm((f) => ({ ...f, customerName: e.target.value }))}
+                  placeholder="Enter customer full name"
+                  className={`w-full px-3 py-2 border rounded-lg focus:outline-hidden ${
+                    form.customerId
+                      ? 'border-brand-200 bg-brand-50/40 text-stone-900 font-medium'
+                      : 'border-stone-300 bg-white focus:border-brand-600'
+                  }`}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Mobile Number *</label>
+                <input
+                  required
+                  type="tel"
+                  inputMode="numeric"
+                  readOnly={Boolean(form.customerId)}
+                  maxLength={10}
+                  value={form.customerMobile}
+                  onChange={(e) =>
+                    setForm((f) => ({
+                      ...f,
+                      customerMobile: e.target.value.replace(/\D/g, '').slice(0, 10),
+                    }))
+                  }
+                  placeholder="10-digit mobile number"
+                  className={`w-full px-3 py-2 border rounded-lg tabular-nums focus:outline-hidden ${
+                    form.customerId
+                      ? 'border-brand-200 bg-brand-50/40 text-stone-900 font-medium'
+                      : 'border-stone-300 bg-white focus:border-brand-600'
+                  }`}
+                />
+              </div>
+            </div>
           </div>
 
           <div className="grid sm:grid-cols-3 gap-3">
@@ -241,15 +348,11 @@ const CreateJobModal = ({ onClose, onCreated }) => {
                 className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
               />
             </div>
-            <div className="space-y-1">
-              <label className="font-medium text-stone-700">Unlock / Pattern Note</label>
-              <input
-                value={form.passcodeNote}
-                onChange={(e) => setForm((f) => ({ ...f, passcodeNote: e.target.value }))}
-                placeholder="Staff-only"
-                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-              />
-            </div>
+            <UnlockField
+              label="Unlock / Pattern Note"
+              value={form.passcodeNote}
+              onChange={(val) => setForm((f) => ({ ...f, passcodeNote: val }))}
+            />
           </div>
 
           <div className="grid sm:grid-cols-2 gap-3">
@@ -262,25 +365,19 @@ const CreateJobModal = ({ onClose, onCreated }) => {
                 className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
               />
             </div>
-            <div className="space-y-1">
-              <label className="font-medium text-stone-700">Accessories Received (comma-separated)</label>
-              <input
-                value={form.accessories}
-                onChange={(e) => setForm((f) => ({ ...f, accessories: e.target.value }))}
-                placeholder="e.g. SIM tray, back cover, charger"
-                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-              />
-            </div>
+            <AccessoriesPicker
+              value={form.accessories}
+              onChange={(val) => setForm((f) => ({ ...f, accessories: val }))}
+            />
           </div>
 
           <div className="space-y-1">
             <label className="font-medium text-stone-700">Problem / Issue *</label>
-            <input
+            <ProblemAutocomplete
               required
               value={form.problem}
-              onChange={(e) => setForm((f) => ({ ...f, problem: e.target.value }))}
+              onChange={(val) => setForm((f) => ({ ...f, problem: val }))}
               placeholder="e.g. Display not turning on / Charging port loose"
-              className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
             />
           </div>
 

@@ -106,6 +106,11 @@ export const InvoiceModal = ({ isOpen, onClose, purchase, customer }) => {
                     Job Card: <span className="font-mono">{purchase.repair.jobCode}</span>
                   </p>
                 )}
+                {purchase.refurbished?.unitCode && (
+                  <p className="text-[10.5px] font-semibold text-stone-700 mt-0.5">
+                    Refurbished: <span className="font-mono">{purchase.refurbished.unitCode}</span> · Grade {purchase.refurbished.grade}
+                  </p>
+                )}
                 <p className="text-[10.5px] text-stone-500 mt-0.5">
                   Date: {formatLongDate(purchase.purchaseDate)}
                 </p>

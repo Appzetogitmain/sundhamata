@@ -14,6 +14,15 @@ import { adminProductService } from '../../../services/adminProductService';
 import { adminStaffService } from '../../../services/adminStaffService';
 import { formatDate, formatINR } from '../../../utils/formatters';
 import { useToast } from '../context/ToastContext';
+import {
+  PatternLockModal,
+  PatternMiniPreview,
+  UnlockField,
+  formatPatternSequence,
+  parsePasscodeNote,
+} from '../components/UnlockField';
+import { ProblemAutocomplete } from '../components/ProblemAutocomplete';
+import { AccessoriesPicker } from '../components/AccessoriesPicker';
 
 export const RepairDetailPage = () => {
   const { id } = useParams();
@@ -37,6 +46,7 @@ export const RepairDetailPage = () => {
   const [editingDetails, setEditingDetails] = useState(false);
   const [editingDevice, setEditingDevice] = useState(false);
   const [savingDevice, setSavingDevice] = useState(false);
+  const [viewingPattern, setViewingPattern] = useState(false);
   const [deviceForm, setDeviceForm] = useState({
     brand: '',
     model: '',
@@ -411,31 +421,26 @@ export const RepairDetailPage = () => {
                       className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="font-medium text-stone-700">Passcode Note (staff-only)</label>
-                    <input
-                      value={deviceForm.passcodeNote}
-                      onChange={(e) => setDeviceForm((f) => ({ ...f, passcodeNote: e.target.value }))}
-                      placeholder="PIN / pattern note"
-                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-                    />
-                  </div>
-                </div>
-                <div className="space-y-1">
-                  <label className="font-medium text-stone-700">Accessories Received (comma-separated)</label>
-                  <input
-                    value={deviceForm.accessories}
-                    onChange={(e) => setDeviceForm((f) => ({ ...f, accessories: e.target.value }))}
-                    placeholder="e.g. SIM tray, cover, charger"
-                    className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                  <UnlockField
+                    label="Passcode / Pattern (staff-only)"
+                    value={deviceForm.passcodeNote}
+                    onChange={(val) => setDeviceForm((f) => ({ ...f, passcodeNote: val }))}
+                    compact
                   />
                 </div>
+                <AccessoriesPicker
+                  compact
+                  value={deviceForm.accessories}
+                  onChange={(val) => setDeviceForm((f) => ({ ...f, accessories: val }))}
+                />
                 <div className="space-y-1">
                   <label className="font-medium text-stone-700">Problem *</label>
-                  <input
+                  <ProblemAutocomplete
+                    required
+                    compact
                     value={deviceForm.problem}
-                    onChange={(e) => setDeviceForm((f) => ({ ...f, problem: e.target.value }))}
-                    className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    onChange={(val) => setDeviceForm((f) => ({ ...f, problem: val }))}
+                    placeholder="Pick a saved problem or type a new one"
                   />
                 </div>
                 <div className="space-y-1">
@@ -456,7 +461,30 @@ export const RepairDetailPage = () => {
                   <div><span className="text-stone-500">Color:</span> <span className="font-medium text-stone-900">{job.device.color || '—'}</span></div>
                   <div><span className="text-stone-500">Condition:</span> <span className="font-medium text-stone-900">{job.device.condition || '—'}</span></div>
                   <div><span className="text-stone-500">Accessories:</span> <span className="font-medium text-stone-900">{job.device.accessories?.length ? job.device.accessories.join(', ') : 'None'}</span></div>
-                  <div className="print:hidden"><span className="text-stone-500">Passcode Note:</span> <span className="font-medium text-stone-900">{job.device.passcodeNote || '—'}</span></div>
+                  <div className="print:hidden flex items-center gap-2">
+                    <span className="text-stone-500">Unlock:</span>
+                    {(() => {
+                      const parsed = parsePasscodeNote(job.device.passcodeNote);
+                      if (parsed.mode === 'pattern' && parsed.pattern.length > 0) {
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => setViewingPattern(true)}
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-stone-200 bg-stone-50 hover:bg-stone-100 text-stone-900 font-medium tabular-nums cursor-pointer"
+                            title="Click to view full pattern"
+                          >
+                            <PatternMiniPreview pattern={parsed.pattern} size={22} />
+                            <span>{formatPatternSequence(parsed.pattern)}</span>
+                          </button>
+                        );
+                      }
+                      return (
+                        <span className="font-medium text-stone-900">
+                          {parsed.pin || '—'}
+                        </span>
+                      );
+                    })()}
+                  </div>
                 </div>
                 <div className="pt-2 border-t border-stone-100">
                   <p className="text-stone-500">Problem:</p>
@@ -792,7 +820,7 @@ export const RepairDetailPage = () => {
             </div>
           </div>
 
-          <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-3 shadow-2xs text-xs">
+          <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-3 shadow-2xs text-xs print:hidden">
             <h2 className="text-sm font-semibold text-stone-900">Status History</h2>
             <div className="space-y-3">
               {[...(job.statusHistory ?? [])].reverse().map((h, i) => (
@@ -806,6 +834,14 @@ export const RepairDetailPage = () => {
           </div>
         </div>
       </div>
+
+      {viewingPattern && (
+        <PatternLockModal
+          readOnly
+          initialPattern={parsePasscodeNote(job.device.passcodeNote).pattern}
+          onClose={() => setViewingPattern(false)}
+        />
+      )}
     </div>
   );
 };

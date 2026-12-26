@@ -22,6 +22,8 @@ import { AccountPage } from '../pages/AccountPage';
 import { ScanCouponPage } from '../pages/ScanCouponPage';
 import { RepairsPage } from '../pages/RepairsPage';
 import { RepairDetailPage } from '../pages/RepairDetailPage';
+import { RefurbishedPage } from '../pages/RefurbishedPage';
+import { RefurbishedDetailPage } from '../pages/RefurbishedDetailPage';
 import { StaffPage } from '../pages/StaffPage';
 import { ModuleWorkspacePage } from '../pages/ModuleWorkspacePage';
 import { EXTRA_ADMIN_MODULES } from '../config/extraModules';
@@ -123,10 +125,18 @@ export const adminRoutes = [
         element: <RepairDetailPage />,
       },
       {
+        path: 'refurbished',
+        element: <RefurbishedPage />,
+      },
+      {
+        path: 'refurbished/:id',
+        element: <RefurbishedDetailPage />,
+      },
+      {
         path: 'staff',
         element: <StaffPage />,
       },
-      ...EXTRA_ADMIN_MODULES.filter((mod) => mod.path !== 'services').map((mod) => ({
+      ...EXTRA_ADMIN_MODULES.filter((mod) => mod.path !== 'services' && mod.path !== 'refurbished').map((mod) => ({
         path: mod.path,
         element: <ModuleWorkspacePage module={mod} />,
       })),

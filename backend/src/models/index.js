@@ -13,3 +13,4 @@ export { StartupAd } from './StartupAd.js';
 export { LegalDocument } from './LegalDocument.js';
 export { Banner } from './Banner.js';
 export { RepairJob } from './RepairJob.js';
+export { RefurbishedPhone } from './RefurbishedPhone.js';

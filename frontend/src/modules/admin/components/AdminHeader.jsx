@@ -57,7 +57,7 @@ export const AdminHeader = ({
   }, []);
 
   return (
-    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200/80 h-14 flex items-center justify-between px-3 sm:px-6 select-none">
+    <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200/80 h-14 flex items-center justify-between px-3 sm:px-6 select-none print:hidden">
       {/* Left Section: Sidebar Toggle Buttons & Global Search */}
       <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0 max-w-lg">
         {/* Mobile Hamburger */}

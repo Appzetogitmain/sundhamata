@@ -22,6 +22,7 @@ import { learnFromPurchaseLines } from './product.service.js';
 import { deleteProductImageFiles } from './productImage.service.js';
 import { notifyCustomer } from './push.service.js';
 import { linkRepairJobToPurchase, unlinkRepairJobPurchase } from './repair.service.js';
+import { linkRefurbishedToPurchase, unlinkRefurbishedPurchase } from './refurbished.service.js';
 import { verifyAfterPurchase } from './customerVerification.js';
 import { getSettings } from './settings.service.js';
 
@@ -303,6 +304,7 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
         warranty: buildWarranty(purchaseDate, months) ?? undefined,
         notes: input.notes ?? null,
         repairJobId: input.repairJobId ?? null,
+        refurbishedPhoneId: input.refurbishedPhoneId ?? null,
         createdBy: admin._id,
         ...(occurredAt ? { createdAt: occurredAt } : {}),
       };
@@ -327,6 +329,21 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
       await Purchase.updateMany(
         { _id: { $in: lines.map((l) => l._id) } },
         { $set: { repair: repairSnapshot } },
+        { session }
+      );
+    }
+
+    if (input.refurbishedPhoneId) {
+      const refSnap = await linkRefurbishedToPurchase({
+        refurbishedPhoneId: input.refurbishedPhoneId,
+        purchaseId: first._id,
+        invoiceNumber: input.invoiceNumber,
+        soldPrice: finalAmount,
+        ctx,
+      });
+      await Purchase.updateMany(
+        { _id: { $in: lines.map((l) => l._id) } },
+        { $set: { refurbished: refSnap } },
         { session }
       );
     }
@@ -760,6 +777,7 @@ export const deletePurchase = async (id, admin) => {
       coupon = await restoreCouponOfPurchase(first, ctx);
     }
     await unlinkRepairJobPurchase({ purchaseIds: lines.map((line) => line._id), ctx });
+    await unlinkRefurbishedPurchase({ purchaseIds: lines.map((line) => line._id), ctx });
     return { lines, refunded, ...points, couponRestored: Boolean(coupon) };
   });
 

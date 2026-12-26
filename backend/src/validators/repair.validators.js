@@ -111,3 +111,8 @@ export const listRepairsQuerySchema = z.object({
 export const inquiryIdParamsSchema = z.object({
   inquiryId: objectIdSchema,
 });
+
+export const problemSuggestionsQuerySchema = z.object({
+  search: searchSchema,
+  limit: z.coerce.number().int().min(1).max(50).default(15),
+});

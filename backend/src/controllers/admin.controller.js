@@ -9,6 +9,7 @@ import * as productImageService from '../services/productImage.service.js';
 import * as customerService from '../services/customer.service.js';
 import * as inquiryService from '../services/inquiry.service.js';
 import * as repairService from '../services/repair.service.js';
+import * as refurbishedService from '../services/refurbished.service.js';
 import * as staffService from '../services/staff.service.js';
 import * as loyaltyService from '../services/loyalty.service.js';
 import * as purchaseService from '../services/purchase.service.js';
@@ -337,6 +338,10 @@ export const listRepairs = async (req, res) => {
   sendSuccess(res, { data: await repairService.listRepairJobs(req.valid.query) });
 };
 
+export const listRepairProblemSuggestions = async (req, res) => {
+  sendSuccess(res, { data: await repairService.listProblemSuggestions(req.valid.query) });
+};
+
 export const getRepair = async (req, res) => {
   sendSuccess(res, { data: { repair: await repairService.getRepairJob(req.valid.params.id) } });
 };
@@ -364,6 +369,31 @@ export const updateRepairStatus = async (req, res) => {
 export const deleteRepair = async (req, res) => {
   const result = await repairService.deleteRepairJob(req.valid.params.id);
   sendSuccess(res, { data: result, message: 'Repair job card deleted' });
+};
+
+// ---- Refurbished Phones ------------------------------------------------
+
+export const listRefurbished = async (req, res) => {
+  sendSuccess(res, { data: await refurbishedService.listRefurbished(req.valid.query) });
+};
+
+export const getRefurbished = async (req, res) => {
+  sendSuccess(res, { data: { unit: await refurbishedService.getRefurbished(req.valid.params.id) } });
+};
+
+export const createRefurbished = async (req, res) => {
+  const unit = await refurbishedService.createRefurbished(req.valid.body, req.admin);
+  sendCreated(res, { data: { unit }, message: 'Refurbished phone added' });
+};
+
+export const updateRefurbished = async (req, res) => {
+  const unit = await refurbishedService.updateRefurbished(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: { unit }, message: 'Refurbished phone updated' });
+};
+
+export const deleteRefurbished = async (req, res) => {
+  const result = await refurbishedService.deleteRefurbished(req.valid.params.id);
+  sendSuccess(res, { data: result, message: 'Refurbished phone deleted' });
 };
 
 // ---- Staff & Permissions -----------------------------------------------

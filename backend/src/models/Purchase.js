@@ -156,6 +156,20 @@ const purchaseSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Linked refurbished phone unit when sold through Refurbished Phones
+    refurbishedPhoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'RefurbishedPhone', default: null },
+    refurbished: {
+      type: new mongoose.Schema(
+        {
+          unitCode: { type: String, required: true, trim: true },
+          grade: { type: String, trim: true, default: null },
+          batteryHealth: { type: Number, min: 0, max: 100, default: null },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },
   },
   { timestamps: true }
@@ -174,5 +188,6 @@ purchaseSchema.index({ status: 1, purchaseDate: -1 });
 purchaseSchema.index({ 'product.imei': 1 }, { sparse: true });
 purchaseSchema.index({ 'productImage.key': 1 }, { sparse: true });
 purchaseSchema.index({ repairJobId: 1 }, { sparse: true });
+purchaseSchema.index({ refurbishedPhoneId: 1 }, { sparse: true });
 
 export const Purchase = mongoose.model('Purchase', purchaseSchema);

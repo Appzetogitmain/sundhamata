@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { customerService } from '../../../services/customerService';
 import { adminRepairService } from '../../../services/adminRepairService';
+import { adminRefurbishedService } from '../../../services/adminRefurbishedService';
 import { adminCouponService } from '../../../services/adminCouponService';
 import { couponDiscountFor, describeDiscount, describeMinimum, eligibleAmountFor } from '../../../utils/coupons';
 import { QrScannerModal } from '../components/QrScannerModal';
@@ -50,6 +51,8 @@ export const RecordPurchasePage = () => {
   const preselectedCustomerId = searchParams.get('customerId');
   const repairJobId = searchParams.get('repairJobId');
   const [linkedRepairJob, setLinkedRepairJob] = useState(null);
+  const refurbishedId = searchParams.get('refurbishedId');
+  const [linkedRefurbished, setLinkedRefurbished] = useState(null);
 
   // Customer search & selection
   const [searchQuery, setSearchQuery] = useState('');
@@ -207,6 +210,39 @@ export const RecordPurchasePage = () => {
       active = false;
     };
   }, [repairJobId, showError]);
+
+  // Pre-fill bill when navigating from Refurbished Phones → "Sell Phone (Generate Bill)"
+  useEffect(() => {
+    if (!refurbishedId) return;
+    let active = true;
+    adminRefurbishedService
+      .get(refurbishedId)
+      .then((u) => {
+        if (!active) return;
+        setLinkedRefurbished(u);
+        setItems([
+          {
+            ...newPurchaseItem(),
+            category: 'phones',
+            name: `${u.brand} ${u.model} (Refurbished · Grade ${u.grade})`,
+            brand: u.brand || '',
+            model: u.model || '',
+            variant: u.variant || '',
+            color: u.color || '',
+            imei: u.imei || '',
+            price: String(u.pricing?.sellingPrice || ''),
+            warrantyDuration: String(u.warrantyMonths ?? 3),
+            warrantyUnit: 'months',
+          },
+        ]);
+      })
+      .catch((err) => {
+        if (active) showError('Unit Not Found', err.message || 'Could not load refurbished phone details.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [refurbishedId, showError]);
 
   const today = toDateInputValue();
   // Bill subtotal = all products; discount, coupon and points apply to the whole bill
@@ -415,6 +451,7 @@ export const RecordPurchasePage = () => {
         pointsToRedeem,
         couponCode: appliedCoupon?.coupon.code,
         repairJobId: linkedRepairJob?.id,
+        refurbishedPhoneId: linkedRefurbished?.id,
       });
 
       // The purchase is saved. Upload the bill separately: if that fails, the purchase must
@@ -608,6 +645,20 @@ export const RecordPurchasePage = () => {
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
+      {linkedRefurbished && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="text-emerald-900">
+            Selling Refurbished Unit <strong className="font-mono">{linkedRefurbished.unitCode}</strong> ({linkedRefurbished.brand} {linkedRefurbished.model} · Grade {linkedRefurbished.grade} · IMEI <span className="font-mono">{linkedRefurbished.imei}</span>)
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate(`/admin/refurbished/${linkedRefurbished.id}`)}
+            className="text-emerald-800 font-semibold hover:underline cursor-pointer"
+          >
+            Back to Unit →
+          </button>
+        </div>
+      )}
       {linkedRepairJob && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 text-emerald-900">
@@ -1451,7 +1502,21 @@ export const RecordPurchasePage = () => {
               </span>
             </div>
 
-            {linkedRepairJob && (linkedRepairJob.totals?.partsTotal > 0 || linkedRepairJob.totals?.labourCharge > 0 || linkedRepairJob.totals?.advancePaid > 0) && (
+            {linkedRefurbished && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="text-emerald-900">
+            Selling Refurbished Unit <strong className="font-mono">{linkedRefurbished.unitCode}</strong> ({linkedRefurbished.brand} {linkedRefurbished.model} · Grade {linkedRefurbished.grade} · IMEI <span className="font-mono">{linkedRefurbished.imei}</span>)
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate(`/admin/refurbished/${linkedRefurbished.id}`)}
+            className="text-emerald-800 font-semibold hover:underline cursor-pointer"
+          >
+            Back to Unit →
+          </button>
+        </div>
+      )}
+      {linkedRepairJob && (linkedRepairJob.totals?.partsTotal > 0 || linkedRepairJob.totals?.labourCharge > 0 || linkedRepairJob.totals?.advancePaid > 0) && (
               <div className="pt-2.5 border-t border-emerald-100 space-y-1.5 text-xs">
                 {linkedRepairJob.totals?.partsTotal > 0 && (
                   <div className="flex justify-between text-stone-500">
