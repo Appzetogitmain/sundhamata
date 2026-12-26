@@ -103,6 +103,17 @@ html:has(.admin-shell) body {
   }
 }
 
+/* Hide native up/down spinner arrows on number inputs */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 /* Tabular figures for numbers, currency and serial codes */
 .tabular-nums {
   font-variant-numeric: tabular-nums;

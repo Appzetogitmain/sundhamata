@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, ClipboardCheck, IndianRupee, Plus, Receipt, Search, Smartphone, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, ClipboardCheck, IndianRupee, Plus, Receipt, Search, Smartphone, X } from 'lucide-react';
 import {
   adminRefurbishedService,
   GRADE_META,
@@ -9,6 +9,7 @@ import {
 } from '../../../services/adminRefurbishedService';
 import { formatDate, formatINR } from '../../../utils/formatters';
 import { useToast } from '../context/ToastContext';
+import { AccessoriesPicker } from '../components/AccessoriesPicker';
 
 const TABS = [
   { id: 'in_stock', label: 'In Stock' },
@@ -189,10 +190,11 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
               <label className="font-medium text-stone-700">Condition Notes</label>
               <input value={form.conditionNotes} onChange={(e) => setForm((f) => ({ ...f, conditionNotes: e.target.value }))} placeholder="Minor scratch on frame..." className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600" />
             </div>
-            <div className="space-y-1">
-              <label className="font-medium text-stone-700">Accessories (comma-separated)</label>
-              <input value={form.accessories} onChange={(e) => setForm((f) => ({ ...f, accessories: e.target.value }))} placeholder="Box, Charger, Cable" className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600" />
-            </div>
+            <AccessoriesPicker
+              label="Accessories"
+              value={form.accessories}
+              onChange={(val) => setForm((f) => ({ ...f, accessories: val }))}
+            />
           </div>
 
           {error && (
@@ -225,6 +227,7 @@ export const RefurbishedPage = () => {
   const [summary, setSummary] = useState({ stockValue: 0, soldThisMonth: 0, profitThisMonth: 0 });
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [expandedId, setExpandedId] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -351,64 +354,147 @@ export const RefurbishedPage = () => {
                   const sMeta = REFURBISHED_STATUS_META[u.status] ?? REFURBISHED_STATUS_META.qc_pending;
                   const gMeta = GRADE_META[u.grade] ?? GRADE_META.B;
                   const profit = u.sale.isSold ? u.pricing.actualProfit : u.pricing.expectedProfit;
+                  const isExpanded = expandedId === u.id;
                   return (
-                    <tr key={u.id} className="hover:bg-stone-50/70">
-                      <td className="py-3 px-4">
-                        <Link to={`/admin/refurbished/${u.id}`} className="font-semibold text-brand-700 hover:underline font-mono">
-                          {u.unitCode}
-                        </Link>
-                        <p className="text-[10.5px] text-stone-400">{formatDate(u.createdAt)}</p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <p className="font-medium text-stone-900">
-                          {u.brand} {u.model} {u.variant ? <span className="text-stone-400 font-normal">· {u.variant}</span> : null}
-                        </p>
-                        <p className="text-[10.5px] font-mono text-stone-500">{u.imei}</p>
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className={`px-2 py-0.5 rounded-md border text-[10.5px] font-semibold ${gMeta.color}`}>
-                            Grade {u.grade}
-                          </span>
-                          {u.batteryHealth != null && (
-                            <span className="text-[10.5px] font-medium text-stone-600">{u.batteryHealth}%</span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className={`inline-flex px-2 py-0.5 rounded-md border text-[10.5px] font-semibold ${sMeta.color}`}>
-                          {sMeta.label}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-right tabular-nums">
-                        <p className="font-semibold text-stone-900">
-                          {formatINR(u.sale.isSold ? u.sale.soldPrice : u.pricing.sellingPrice)}
-                        </p>
-                        <p className="text-[10.5px] text-stone-500">
-                          Cost: {formatINR(u.pricing.totalCost)}
-                          {profit != null && (
-                            <span className={profit >= 0 ? ' text-emerald-700 font-semibold' : ' text-rose-600 font-semibold'}>
-                              {' '}({profit >= 0 ? '+' : ''}{formatINR(profit)})
+                    <React.Fragment key={u.id}>
+                      <tr
+                        onClick={() => setExpandedId((cur) => (cur === u.id ? null : u.id))}
+                        className={`cursor-pointer transition-colors ${isExpanded ? 'bg-stone-50' : 'hover:bg-stone-50/70'}`}
+                      >
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-stone-400">
+                              {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                             </span>
+                            <div>
+                              <Link
+                                to={`/admin/refurbished/${u.id}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="font-semibold text-brand-700 hover:underline font-mono"
+                              >
+                                {u.unitCode}
+                              </Link>
+                              <p className="text-[10.5px] text-stone-400">{formatDate(u.createdAt)}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <p className="font-medium text-stone-900">
+                            {u.brand} {u.model} {u.variant ? <span className="text-stone-400 font-normal">· {u.variant}</span> : null}
+                          </p>
+                          <p className="text-[10.5px] font-mono text-stone-500">{u.imei}</p>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={`px-2 py-0.5 rounded-md border text-[10.5px] font-semibold ${gMeta.color}`}>
+                              Grade {u.grade}
+                            </span>
+                            {u.batteryHealth != null && (
+                              <span className="text-[10.5px] font-medium text-stone-600">{u.batteryHealth}%</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className={`inline-flex px-2 py-0.5 rounded-md border text-[10.5px] font-semibold ${sMeta.color}`}>
+                            {sMeta.label}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-right tabular-nums">
+                          <p className="font-semibold text-stone-900">
+                            {formatINR(u.sale.isSold ? u.sale.soldPrice : u.pricing.sellingPrice)}
+                          </p>
+                          <p className="text-[10.5px] text-stone-500">
+                            Cost: {formatINR(u.pricing.totalCost)}
+                            {profit != null && (
+                              <span className={profit >= 0 ? ' text-emerald-700 font-semibold' : ' text-rose-600 font-semibold'}>
+                                {' '}({profit >= 0 ? '+' : ''}{formatINR(profit)})
+                              </span>
+                            )}
+                          </p>
+                        </td>
+                        <td className="py-3 px-4 text-right">
+                          {u.sale.isSold ? (
+                            <Link
+                              to={`/admin/purchases/${u.sale.purchaseId}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-semibold hover:bg-emerald-100"
+                            >
+                              <Receipt className="w-3 h-3" />
+                              {u.sale.invoiceNumber}
+                            </Link>
+                          ) : (
+                            <Link
+                              to={`/admin/refurbished/${u.id}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-[11px] font-semibold text-brand-700 hover:underline"
+                            >
+                              Manage →
+                            </Link>
                           )}
-                        </p>
-                      </td>
-                      <td className="py-3 px-4 text-right">
-                        {u.sale.isSold ? (
-                          <Link
-                            to={`/admin/purchases/${u.sale.purchaseId}`}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-semibold hover:bg-emerald-100"
-                          >
-                            <Receipt className="w-3 h-3" />
-                            {u.sale.invoiceNumber}
-                          </Link>
-                        ) : (
-                          <Link to={`/admin/refurbished/${u.id}`} className="text-[11px] font-semibold text-brand-700 hover:underline">
-                            Manage →
-                          </Link>
-                        )}
-                      </td>
-                    </tr>
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr className="bg-stone-50/70">
+                          <td colSpan={6} className="px-4 py-3.5 border-t border-stone-100">
+                            <div className="grid sm:grid-cols-2 gap-4 text-xs">
+                              <div className="rounded-lg bg-white border border-stone-200/80 p-3 space-y-1.5">
+                                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-stone-500">
+                                  Cost Breakdown
+                                </p>
+                                <div className="flex justify-between">
+                                  <span className="text-stone-600">Buy-in Price</span>
+                                  <span className="font-medium text-stone-900 tabular-nums">{formatINR(u.pricing.buyInPrice)}</span>
+                                </div>
+                                {u.pricing.refurbCosts?.map((c, idx) => (
+                                  <div key={idx} className="flex justify-between">
+                                    <span className="text-stone-600">{c.label}</span>
+                                    <span className="font-medium text-stone-900 tabular-nums">{formatINR(c.amount)}</span>
+                                  </div>
+                                ))}
+                                <div className="flex justify-between pt-1.5 border-t border-stone-100 font-semibold text-stone-900">
+                                  <span>Total Cost</span>
+                                  <span className="tabular-nums">{formatINR(u.pricing.totalCost)}</span>
+                                </div>
+                              </div>
+
+                              <div className="rounded-lg bg-white border border-stone-200/80 p-3 space-y-1.5">
+                                <p className="text-[10.5px] font-semibold uppercase tracking-wider text-stone-500">
+                                  Pricing & Sale Summary
+                                </p>
+                                <div className="flex justify-between">
+                                  <span className="text-stone-600">Decided / Target Selling Price</span>
+                                  <span className="font-medium text-stone-900 tabular-nums">{formatINR(u.pricing.sellingPrice)}</span>
+                                </div>
+                                {u.sale.isSold ? (
+                                  <>
+                                    <div className="flex justify-between">
+                                      <span className="text-stone-600">
+                                        Sold Price {u.sale.soldAt ? `(${formatDate(u.sale.soldAt)})` : ''}
+                                      </span>
+                                      <span className="font-semibold text-stone-900 tabular-nums">{formatINR(u.sale.soldPrice)}</span>
+                                    </div>
+                                    <div className="flex justify-between pt-1.5 border-t border-stone-100 font-semibold">
+                                      <span className="text-stone-900">Actual Profit</span>
+                                      <span className={`tabular-nums ${profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                        {profit >= 0 ? '+' : ''}{formatINR(profit)}
+                                      </span>
+                                    </div>
+                                  </>
+                                ) : (
+                                  <div className="flex justify-between pt-1.5 border-t border-stone-100 font-semibold">
+                                    <span className="text-stone-900">Expected Profit</span>
+                                    <span className={`tabular-nums ${profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                      {profit >= 0 ? '+' : ''}{formatINR(profit)}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
