@@ -2,27 +2,60 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Plus } from 'lucide-react';
 import { adminRepairService } from '../../../services/adminRepairService';
 
+const parseProblems = (raw) =>
+  String(raw || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+const joinProblems = (items) => {
+  const seen = new Set();
+  const unique = [];
+  for (const item of items) {
+    const clean = String(item || '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(clean);
+  }
+  return unique.join(', ');
+};
+
 export const ProblemAutocomplete = ({
   value = '',
   onChange,
   required = false,
-  placeholder = 'Select or type a problem...',
+  placeholder = 'Select or type problems (comma separated)...',
   compact = false,
 }) => {
   const [open, setOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [localCreated, setLocalCreated] = useState([]);
   const [activeIdx, setActiveIdx] = useState(-1);
   const inputRef = useRef(null);
   const containerRef = useRef(null);
 
+  // All comma-separated problems currently in the input
+  const selectedProblems = parseProblems(value);
+  const selectedKeys = new Set(selectedProblems.map((p) => p.toLowerCase()));
+
+  // Current segment after the last comma (used for typing/creating a new problem)
+  const segments = String(value || '').split(',');
+  const committedProblems = segments
+    .slice(0, -1)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const activeQuery = searchQuery.trim();
+
   useEffect(() => {
     if (!open) return undefined;
     let active = true;
-    const q = value.trim();
+    const q = activeQuery;
     const timer = setTimeout(() => {
       adminRepairService
-        .problemSuggestions(q, 15)
+        .problemSuggestions(q, 20)
         .then((items) => {
           if (!active) return;
           const seen = new Set(items.map((i) => i.problem.toLowerCase()));
@@ -49,7 +82,7 @@ export const ProblemAutocomplete = ({
       active = false;
       clearTimeout(timer);
     };
-  }, [value, open, localCreated]);
+  }, [activeQuery, open, localCreated]);
 
   // Close when clicking outside
   useEffect(() => {
@@ -57,36 +90,54 @@ export const ProblemAutocomplete = ({
     const onDocClick = (e) => {
       if (containerRef.current && !containerRef.current.contains(e.target)) {
         setOpen(false);
+        setSearchQuery('');
       }
     };
     document.addEventListener('mousedown', onDocClick);
     return () => document.removeEventListener('mousedown', onDocClick);
   }, [open]);
 
-  const trimmed = value.trim();
   const hasExactMatch =
-    trimmed.length > 0 &&
-    suggestions.some((s) => s.problem.toLowerCase() === trimmed.toLowerCase());
-  const showCreate = trimmed.length >= 2 && !hasExactMatch;
+    activeQuery.length > 0 &&
+    (suggestions.some((s) => s.problem.toLowerCase() === activeQuery.toLowerCase()) ||
+      committedProblems.some((p) => p.toLowerCase() === activeQuery.toLowerCase()));
+  const showCreate = activeQuery.length >= 2 && !hasExactMatch;
   const totalOptions = suggestions.length + (showCreate ? 1 : 0);
   const showDropdown = open && totalOptions > 0;
 
-  const selectItem = (problem) => {
-    onChange(problem);
-    setOpen(false);
+  const toggleItem = (problem) => {
+    const key = problem.toLowerCase();
+    // Base list: if the user was mid-typing a partial query, drop that partial segment
+    const base = activeQuery ? committedProblems : selectedProblems;
+    const alreadySelected = selectedKeys.has(key);
+    const next = alreadySelected
+      ? base.filter((p) => p.toLowerCase() !== key)
+      : [...base, problem];
+    onChange(joinProblems(next));
+    setSearchQuery('');
     setActiveIdx(-1);
+    inputRef.current?.focus();
   };
 
   const createItem = () => {
-    if (!trimmed) return;
+    if (!activeQuery) return;
     setLocalCreated((prev) =>
-      prev.some((p) => p.toLowerCase() === trimmed.toLowerCase())
+      prev.some((p) => p.toLowerCase() === activeQuery.toLowerCase())
         ? prev
-        : [trimmed, ...prev]
+        : [activeQuery, ...prev]
     );
-    onChange(trimmed);
-    setOpen(false);
+    onChange(joinProblems([...committedProblems, activeQuery]));
+    setSearchQuery('');
     setActiveIdx(-1);
+    inputRef.current?.focus();
+  };
+
+  const handleInputChange = (nextVal) => {
+    onChange(nextVal);
+    const nextSegments = nextVal.split(',');
+    const lastSeg = nextSegments[nextSegments.length - 1] ?? '';
+    setSearchQuery(lastSeg.trimStart());
+    if (!open) setOpen(true);
   };
 
   const handleKeyDown = (e) => {
@@ -105,12 +156,13 @@ export const ProblemAutocomplete = ({
     } else if (e.key === 'Enter' && activeIdx >= 0) {
       e.preventDefault();
       if (activeIdx < suggestions.length) {
-        selectItem(suggestions[activeIdx].problem);
+        toggleItem(suggestions[activeIdx].problem);
       } else if (showCreate) {
         createItem();
       }
     } else if (e.key === 'Escape') {
       setOpen(false);
+      setSearchQuery('');
     }
   };
 
@@ -124,10 +176,7 @@ export const ProblemAutocomplete = ({
           maxLength={200}
           autoComplete="off"
           onFocus={() => setOpen(true)}
-          onChange={(e) => {
-            onChange(e.target.value);
-            if (!open) setOpen(true);
-          }}
+          onChange={(e) => handleInputChange(e.target.value)}
           onKeyDown={handleKeyDown}
           placeholder={placeholder}
           className={`w-full pl-3 pr-9 ${compact ? 'py-1.5' : 'py-2'} border rounded-lg transition-colors focus:outline-hidden ${
@@ -144,6 +193,7 @@ export const ProblemAutocomplete = ({
             const next = !open;
             setOpen(next);
             if (next) inputRef.current?.focus();
+            else setSearchQuery('');
           }}
           className="absolute right-2.5 p-0.5 text-stone-400 hover:text-stone-700 cursor-pointer"
         >
@@ -158,19 +208,20 @@ export const ProblemAutocomplete = ({
       {showDropdown && (
         <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-stone-200 rounded-xl shadow-lg z-30 max-h-56 overflow-y-auto py-1">
           {suggestions.map((item, idx) => {
-            const isSelected =
-              trimmed.toLowerCase() === item.problem.toLowerCase();
+            const isSelected = selectedKeys.has(item.problem.toLowerCase());
             return (
               <button
                 key={item.problem.toLowerCase()}
                 type="button"
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  selectItem(item.problem);
+                  toggleItem(item.problem);
                 }}
                 className={`w-full text-left px-3.5 py-2 flex items-center justify-between gap-2 cursor-pointer text-xs transition-colors ${
                   idx === activeIdx
                     ? 'bg-stone-100 text-stone-900'
+                    : isSelected
+                    ? 'bg-stone-50 text-stone-900'
                     : 'hover:bg-stone-50 text-stone-800'
                 }`}
               >
@@ -204,7 +255,7 @@ export const ProblemAutocomplete = ({
             >
               <Plus className="w-3.5 h-3.5 text-stone-700 shrink-0" />
               <span className="truncate">
-                Create &ldquo;{trimmed}&rdquo;
+                Create &ldquo;{activeQuery}&rdquo;
               </span>
             </button>
           )}

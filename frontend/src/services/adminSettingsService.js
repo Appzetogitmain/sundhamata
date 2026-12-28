@@ -23,6 +23,7 @@ const toUiSettings = (s) => ({
   },
   theme: s.theme,
   offers: s.offers,
+  security: s.security ?? { hasVendorPaymentPin: false },
 });
 
 export const adminSettingsService = {

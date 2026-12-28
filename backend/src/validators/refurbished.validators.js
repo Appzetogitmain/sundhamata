@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import {
+  PART_SOURCES,
+  PART_STATUSES,
   REFURBISHED_GRADES,
   REFURBISHED_SOURCES,
   REFURBISHED_STATUSES,
 } from '../models/RefurbishedPhone.js';
-import { optionalTextSchema, paginationSchema, searchSchema } from './common.js';
+import { objectIdSchema, optionalTextSchema, paginationSchema, searchSchema } from './common.js';
 
 const MAX_AMOUNT = 1_000_000;
 
@@ -26,8 +28,13 @@ const optionalDate = z.preprocess(
 );
 
 const refurbCostSchema = z.strictObject({
+  id: objectIdSchema.optional(),
   label: z.string({ error: 'Cost label is required' }).trim().min(1).max(120),
-  amount: money('Cost amount'),
+  qty: z.coerce.number().int().min(1).max(100).default(1).optional(),
+  amount: money('Cost amount').default(0),
+  vendorCost: money('Vendor cost').default(0).optional(),
+  source: z.enum(PART_SOURCES).default('self').optional(),
+  status: z.enum(PART_STATUSES).optional(),
   note: optionalTextSchema(250).optional(),
 });
 

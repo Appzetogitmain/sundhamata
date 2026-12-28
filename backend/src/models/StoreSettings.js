@@ -129,6 +129,11 @@ const storeSettingsSchema = new mongoose.Schema(
       admin: themeSection(THEME_COLOR_KEYS.admin),
     },
 
+    security: {
+      // bcrypt hash of the admin-configured PIN required to change vendor payment status
+      vendorPaymentPinHash: { type: String, default: null },
+    },
+
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
   },
   { timestamps: true }

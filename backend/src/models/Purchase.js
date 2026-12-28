@@ -146,6 +146,20 @@ const purchaseSchema = new mongoose.Schema(
       type: new mongoose.Schema(
         {
           jobCode: { type: String, required: true, trim: true },
+          parts: {
+            type: [
+              new mongoose.Schema(
+                {
+                  name: { type: String, required: true, trim: true, maxlength: 120 },
+                  qty: { type: Number, required: true, min: 1, default: 1 },
+                  rate: { type: Number, min: 0, default: 0 },
+                  amount: { type: Number, min: 0, default: 0 },
+                },
+                { _id: false }
+              ),
+            ],
+            default: [],
+          },
           partsTotal: { type: Number, min: 0, default: 0 },
           labourCharge: { type: Number, min: 0, default: 0 },
           advancePaid: { type: Number, min: 0, default: 0 },

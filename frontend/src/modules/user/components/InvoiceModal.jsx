@@ -198,6 +198,28 @@ export const InvoiceModal = ({ isOpen, onClose, purchase, customer }) => {
                 </tbody>
               </table>
 
+              {/* Parts Used (for repair service bills) */}
+              {purchase.repair?.parts?.length > 0 && (
+                <div className="border-t border-stone-200 bg-white px-3 py-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1.5">
+                    Parts Used ({purchase.repair.jobCode})
+                  </p>
+                  <div className="space-y-1">
+                    {purchase.repair.parts.map((part, idx) => (
+                      <div key={`${part.name}-${idx}`} className="flex items-start justify-between gap-2 text-[11px] text-stone-700">
+                        <span className="min-w-0">
+                          <span className="font-medium text-stone-900">{part.name}</span>
+                          {part.qty > 1 && <span className="text-stone-500"> × {part.qty}</span>}
+                        </span>
+                        <span className="font-mono tabular-nums text-stone-800 shrink-0">
+                          {part.amount > 0 ? formatINR(part.amount) : '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Tax Summary Breakdown */}
               <div className="bg-stone-50/90 p-3 border-t border-stone-200 flex flex-col items-end gap-1">
                 {(totals.discount > 0 || totals.coupon > 0 || totals.loyalty > 0) && (
@@ -246,7 +268,7 @@ export const InvoiceModal = ({ isOpen, onClose, purchase, customer }) => {
                     )}
                     {purchase.repair.labourCharge > 0 && (
                       <div className="w-44 flex justify-between text-[10.5px] text-stone-600">
-                        <span>Labour Charge:</span>
+                        <span>Service Charge:</span>
                         <span className="font-mono tabular-nums">{formatINR(purchase.repair.labourCharge)}</span>
                       </div>
                     )}

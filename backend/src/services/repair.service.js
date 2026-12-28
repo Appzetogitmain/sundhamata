@@ -1,12 +1,14 @@
-import { Customer, Inquiry, Purchase, RepairJob, nextSequence } from '../models/index.js';
+import { Customer, Inquiry, Purchase, RepairJob, Vendor, nextSequence } from '../models/index.js';
 import {
   ACTIVE_REPAIR_STATUSES,
   REPAIR_SEQUENCE,
   formatRepairCode,
   parseRepairCode,
 } from '../models/RepairJob.js';
+import { formatVendorCode } from '../models/Vendor.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildPagination, containsRegex, paginated } from '../utils/query.js';
+import { buildSparePartsWhatsAppMessage, buildWhatsAppUrl } from '../utils/whatsapp.js';
 import { notifyCustomer } from './push.service.js';
 
 const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
@@ -22,17 +24,60 @@ const STATUS_LABELS = Object.freeze({
   cancelled: 'Cancelled',
 });
 
-const computeParts = (parts = []) =>
-  parts.map((p) => {
+const computeParts = (parts = [], existingParts = []) => {
+  const existingById = new Map(existingParts.map((p) => [p._id?.toString(), p]));
+  return parts.map((p) => {
+    const existing = p.id ? existingById.get(String(p.id)) : null;
     const qty = Number(p.qty) || 1;
-    const rate = roundMoney(p.rate);
+    const source = p.source ?? existing?.source ?? 'self';
+    let status = p.status ?? existing?.status ?? (source === 'vendor' ? 'pending' : 'self');
+    if (source === 'self') status = 'self';
+    if (source === 'vendor' && status === 'self') status = 'pending';
+
+    const rate = source === 'vendor' && (status === 'pending' || status === 'requested')
+      ? 0
+      : roundMoney(p.rate ?? existing?.rate ?? 0);
+    const vendorCost = source === 'self'
+      ? 0
+      : roundMoney(p.vendorCost ?? existing?.vendorCost ?? 0);
+
     return {
+      ...(existing?._id ? { _id: existing._id } : {}),
       name: String(p.name).trim(),
       qty,
       rate,
       amount: roundMoney(qty * rate),
+      vendorCost,
+      vendorAmount: roundMoney(qty * vendorCost),
+      source,
+      status,
+      vendorId: source === 'vendor' && status !== 'pending' ? existing?.vendorId ?? null : null,
+      vendorName: source === 'vendor' && status !== 'pending' ? existing?.vendorName ?? null : null,
+      vendorMobile: source === 'vendor' && status !== 'pending' ? existing?.vendorMobile ?? null : null,
+      requestedAt: source === 'vendor' && status !== 'pending' ? existing?.requestedAt ?? null : null,
+      receivedAt: source === 'vendor' && status === 'received' ? existing?.receivedAt ?? null : null,
     };
   });
+};
+
+const serializePartRequest = (r) => ({
+  id: r._id?.toString() ?? null,
+  vendorId: r.vendorId?.toString() ?? null,
+  vendorCode: r.vendorCode ?? null,
+  vendorName: r.vendorName,
+  vendorMobile: r.vendorMobile,
+  parts: (r.parts ?? []).map((p) => ({
+    partId: p.partId?.toString() ?? null,
+    name: p.name,
+    qty: p.qty,
+  })),
+  receivedPartIds: (r.receivedPartIds ?? []).map((id) => id.toString()),
+  status: r.status ?? 'requested',
+  totalVendorAmount: roundMoney(r.totalVendorAmount ?? 0),
+  note: r.note ?? null,
+  requestedAt: r.requestedAt ?? null,
+  receivedAt: r.receivedAt ?? null,
+});
 
 const computeTotals = (job) => {
   const partsTotal = roundMoney((job.parts ?? []).reduce((sum, p) => sum + (Number(p.amount) || 0), 0));
@@ -83,11 +128,28 @@ export const serializeRepairJob = (job, { audience = 'admin' } = {}) => {
       approvedAt: job.estimate?.approvedAt ?? null,
     },
     parts: (job.parts ?? []).map((p) => ({
+      id: p._id?.toString() ?? null,
       name: p.name,
       qty: p.qty,
-      rate: p.rate,
-      amount: p.amount,
+      rate: roundMoney(p.rate ?? 0),
+      amount: roundMoney(p.amount ?? 0),
+      ...(audience === 'admin'
+        ? {
+            vendorCost: roundMoney(p.vendorCost ?? 0),
+            vendorAmount: roundMoney(p.vendorAmount ?? 0),
+            source: p.source ?? 'self',
+            status: p.status ?? 'self',
+            vendorId: p.vendorId ? p.vendorId.toString() : null,
+            vendorName: p.vendorName ?? null,
+            vendorMobile: p.vendorMobile ?? null,
+            requestedAt: p.requestedAt ?? null,
+            receivedAt: p.receivedAt ?? null,
+          }
+        : {}),
     })),
+    ...(audience === 'admin'
+      ? { partRequests: (job.partRequests ?? []).map(serializePartRequest) }
+      : {}),
     totals,
     billing: {
       purchaseId: job.purchaseId ? job.purchaseId.toString() : null,
@@ -268,30 +330,44 @@ export const getRepairJob = async (id) => {
 };
 
 export const listProblemSuggestions = async ({ search, limit = 15 } = {}) => {
-  const match = {
-    'issue.problem': { $type: 'string', $ne: '' },
-  };
-  if (search) {
-    match['issue.problem'] = containsRegex(search);
-  }
-
-  const rows = await RepairJob.aggregate([
-    { $match: match },
+  const pipeline = [
+    { $match: { 'issue.problem': { $type: 'string', $ne: '' } } },
     { $sort: { createdAt: -1 } },
     {
+      $project: {
+        createdAt: 1,
+        parts: { $split: ['$issue.problem', ','] },
+      },
+    },
+    { $unwind: '$parts' },
+    {
+      $project: {
+        createdAt: 1,
+        problem: { $trim: { input: '$parts' } },
+      },
+    },
+    { $match: { problem: { $ne: '' } } },
+  ];
+
+  if (search) {
+    pipeline.push({ $match: { problem: containsRegex(search) } });
+  }
+
+  pipeline.push(
+    {
       $group: {
-        _id: { $toLower: { $trim: { input: '$issue.problem' } } },
-        problem: { $first: { $trim: { input: '$issue.problem' } } },
+        _id: { $toLower: '$problem' },
+        problem: { $first: '$problem' },
         count: { $sum: 1 },
         lastUsedAt: { $max: '$createdAt' },
       },
     },
-    { $match: { _id: { $ne: '' } } },
     { $sort: { count: -1, lastUsedAt: -1 } },
     { $limit: limit },
-    { $project: { _id: 0, problem: 1, count: 1 } },
-  ]);
+    { $project: { _id: 0, problem: 1, count: 1 } }
+  );
 
+  const rows = await RepairJob.aggregate(pipeline);
   return { items: rows };
 };
 
@@ -318,7 +394,7 @@ export const updateRepairJob = async (id, patch, admin) => {
       job.estimate.approvedAt = patch.estimate.approved === true ? new Date() : null;
     }
   }
-  if (patch.parts !== undefined) job.parts = computeParts(patch.parts);
+  if (patch.parts !== undefined) job.parts = computeParts(patch.parts, job.parts ?? []);
   if (patch.labourCharge !== undefined) job.labourCharge = roundMoney(patch.labourCharge);
   if (patch.advancePaid !== undefined) job.advancePaid = roundMoney(patch.advancePaid);
   if (patch.notes !== undefined) job.notes = patch.notes;
@@ -377,6 +453,149 @@ export const deleteRepairJob = async (id) => {
   return { deleted: true, jobCode: formatRepairCode(job.jobNumber) };
 };
 
+export const requestRepairParts = async (id, { vendorId, partIds, note }, admin) => {
+  const [job, vendor] = await Promise.all([
+    RepairJob.findById(id),
+    Vendor.findById(vendorId).lean(),
+  ]);
+  if (!job) throw ApiError.notFound('Repair job card not found');
+  if (!vendor) throw ApiError.notFound('Vendor not found');
+
+  const idSet = new Set(partIds.map(String));
+  const selected = [];
+  const now = new Date();
+
+  for (const part of job.parts) {
+    const pid = part._id?.toString();
+    if (!idSet.has(pid)) continue;
+    if (part.status === 'received') {
+      throw ApiError.conflict(`Part "${part.name}" has already been received.`);
+    }
+    part.source = 'vendor';
+    part.status = 'requested';
+    part.vendorId = vendor._id;
+    part.vendorName = vendor.name;
+    part.vendorMobile = vendor.mobile;
+    part.requestedAt = now;
+    selected.push({ partId: part._id, name: part.name, qty: part.qty || 1 });
+  }
+
+  if (selected.length === 0) {
+    throw ApiError.unprocessable('No valid pending spare parts were selected.');
+  }
+
+  job.partRequests.push({
+    vendorId: vendor._id,
+    vendorCode: formatVendorCode(vendor.vendorNumber),
+    vendorName: vendor.name,
+    vendorMobile: vendor.mobile,
+    parts: selected,
+    receivedPartIds: [],
+    status: 'requested',
+    totalVendorAmount: 0,
+    note: note ?? null,
+    requestedAt: now,
+    requestedBy: admin._id,
+  });
+  job.updatedBy = admin._id;
+  await job.save();
+
+  const jobCode = formatRepairCode(job.jobNumber);
+  const deviceLabel = [job.device?.brand, job.device?.model].filter((x) => x && x !== '—').join(' ').trim() || 'Device';
+  const message = buildSparePartsWhatsAppMessage({
+    vendorName: vendor.contactPerson || vendor.name,
+    refCode: jobCode,
+    deviceLabel,
+    parts: selected,
+    note: note ?? null,
+  });
+  const whatsappUrl = buildWhatsAppUrl(vendor.mobile, message);
+
+  const populated = await populateJob(RepairJob.findById(job._id)).lean();
+  return {
+    repair: serializeRepairJob(populated),
+    request: serializePartRequest(job.partRequests[job.partRequests.length - 1]),
+    whatsappMessage: message,
+    whatsappUrl,
+  };
+};
+
+export const receiveRepairParts = async (id, { requestId, items }, admin) => {
+  const job = await RepairJob.findById(id);
+  if (!job) throw ApiError.notFound('Repair job card not found');
+
+  const reqEntry = job.partRequests.id(requestId);
+  if (!reqEntry) throw ApiError.notFound('Spare parts request not found');
+  if (reqEntry.status !== 'requested') {
+    throw ApiError.conflict('This spare parts request has already been processed.');
+  }
+
+  const itemMap = new Map(items.map((it) => [String(it.partId), it]));
+  const requestedIds = new Set(reqEntry.parts.map((p) => p.partId.toString()));
+  const now = new Date();
+  let totalVendorAmount = 0;
+  const receivedIds = [];
+
+  for (const part of job.parts) {
+    const pid = part._id?.toString();
+    if (!requestedIds.has(pid)) continue;
+
+    const checked = itemMap.get(pid);
+    if (checked) {
+      const qty = Number(part.qty) || 1;
+      const vendorCost = roundMoney(checked.vendorCost);
+      const vendorAmount = roundMoney(qty * vendorCost);
+      const customerRate =
+        checked.customerPrice !== undefined ? roundMoney(checked.customerPrice) : vendorCost;
+
+      part.status = 'received';
+      part.vendorCost = vendorCost;
+      part.vendorAmount = vendorAmount;
+      part.rate = customerRate;
+      part.amount = roundMoney(qty * customerRate);
+      part.receivedAt = now;
+      totalVendorAmount = roundMoney(totalVendorAmount + vendorAmount);
+      receivedIds.push(part._id);
+    } else {
+      // Unchecked part: reset back to pending so it can be requested from another vendor
+      part.status = 'pending';
+      part.vendorId = null;
+      part.vendorName = null;
+      part.vendorMobile = null;
+      part.requestedAt = null;
+    }
+  }
+
+  reqEntry.receivedPartIds = receivedIds;
+  reqEntry.totalVendorAmount = totalVendorAmount;
+  reqEntry.receivedAt = now;
+  reqEntry.receivedBy = admin._id;
+  reqEntry.status =
+    receivedIds.length === 0
+      ? 'partial'
+      : receivedIds.length === reqEntry.parts.length
+      ? 'received'
+      : 'partial';
+
+  job.updatedBy = admin._id;
+  await job.save();
+
+  if (totalVendorAmount > 0) {
+    await Vendor.updateOne(
+      { _id: reqEntry.vendorId },
+      { $inc: { currentBalance: totalVendorAmount } }
+    );
+  }
+
+  const populated = await populateJob(RepairJob.findById(job._id)).lean();
+  return {
+    repair: serializeRepairJob(populated),
+    receivedCount: receivedIds.length,
+    unreceivedCount: reqEntry.parts.length - receivedIds.length,
+    addedToVendorBalance: totalVendorAmount,
+  };
+};
+
 export const listCustomerRepairJobs = async (customerId) => {
   const items = await RepairJob.find({ customerId }).sort({ createdAt: -1 }).limit(50).lean();
   return items.map((j) => serializeRepairJob(j, { audience: 'customer' }));
@@ -425,6 +644,12 @@ export const linkRepairJobToPurchase = async ({ repairJobId, customerId, purchas
   const totals = computeTotals(job);
   return {
     jobCode: formatRepairCode(job.jobNumber),
+    parts: (job.parts ?? []).map((p) => ({
+      name: String(p.name).trim(),
+      qty: Number(p.qty) || 1,
+      rate: roundMoney(p.rate ?? 0),
+      amount: roundMoney(p.amount ?? 0),
+    })),
     partsTotal: totals.partsTotal,
     labourCharge: totals.labourCharge,
     advancePaid: totals.advancePaid,

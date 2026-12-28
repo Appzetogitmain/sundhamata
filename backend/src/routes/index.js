@@ -8,6 +8,8 @@ import { getLegalDocument } from '../services/legal.service.js';
 import { listLiveBanners, sendBannerImage } from '../services/banner.service.js';
 import { LEGAL_KEYS } from '../models/LegalDocument.js';
 import { sendProductImage } from '../services/productImage.service.js';
+import { sendRefurbishedImage } from '../services/refurbishedImage.service.js';
+import { sendVendorPaymentProof } from '../services/vendorPaymentProof.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { createAdminRouter } from './admin.routes.js';
@@ -50,6 +52,11 @@ export const createApiRouter = (limiters) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Image not found');
     return sendProductImage(res, req.params.key);
   });
+  // public: refurbished phone photos by unguessable key (see services/refurbishedImage.service.js)
+  router.get('/refurbished-images/:key', (req, res) => {
+    if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Image not found');
+    return sendRefurbishedImage(res, req.params.key);
+  });
   // customer photos by unguessable key (see services/customerPhoto.service.js)
   router.get('/customer-photos/:key', (req, res) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Photo not found');
@@ -59,6 +66,11 @@ export const createApiRouter = (limiters) => {
   router.get('/inquiry-photos/:key', (req, res) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Photo not found');
     return sendInquiryPhoto(res, req.params.key);
+  });
+  // vendor payment proof images by unguessable key (see services/vendorPaymentProof.service.js)
+  router.get('/vendor-payment-proofs/:key', (req, res) => {
+    if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Image not found');
+    return sendVendorPaymentProof(res, req.params.key);
   });
   router.use('/customer', createCustomerRouter());
   router.use('/admin', createAdminRouter());

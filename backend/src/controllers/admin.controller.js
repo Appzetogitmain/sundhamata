@@ -10,6 +10,9 @@ import * as customerService from '../services/customer.service.js';
 import * as inquiryService from '../services/inquiry.service.js';
 import * as repairService from '../services/repair.service.js';
 import * as refurbishedService from '../services/refurbished.service.js';
+import * as refurbishedImageService from '../services/refurbishedImage.service.js';
+import * as vendorService from '../services/vendor.service.js';
+import { attachVendorPaymentProof } from '../services/vendorPaymentProof.service.js';
 import * as staffService from '../services/staff.service.js';
 import * as loyaltyService from '../services/loyalty.service.js';
 import * as purchaseService from '../services/purchase.service.js';
@@ -371,6 +374,16 @@ export const deleteRepair = async (req, res) => {
   sendSuccess(res, { data: result, message: 'Repair job card deleted' });
 };
 
+export const requestRepairParts = async (req, res) => {
+  const result = await repairService.requestRepairParts(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: result, message: 'Spare parts request prepared for WhatsApp' });
+};
+
+export const receiveRepairParts = async (req, res) => {
+  const result = await repairService.receiveRepairParts(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: result, message: 'Spare parts receipt recorded' });
+};
+
 // ---- Refurbished Phones ------------------------------------------------
 
 export const listRefurbished = async (req, res) => {
@@ -394,6 +407,64 @@ export const updateRefurbished = async (req, res) => {
 export const deleteRefurbished = async (req, res) => {
   const result = await refurbishedService.deleteRefurbished(req.valid.params.id);
   sendSuccess(res, { data: result, message: 'Refurbished phone deleted' });
+};
+
+export const uploadRefurbishedImage = async (req, res) => {
+  const { id, slot } = req.valid.params;
+  await refurbishedImageService.attachRefurbishedImage(id, slot, req.body, req.admin);
+  const unit = await refurbishedService.getRefurbished(id);
+  sendSuccess(res, { data: { unit }, message: 'Image uploaded' });
+};
+
+export const deleteRefurbishedImage = async (req, res) => {
+  const { id, slot } = req.valid.params;
+  await refurbishedImageService.removeRefurbishedImage(id, slot, req.admin);
+  const unit = await refurbishedService.getRefurbished(id);
+  sendSuccess(res, { data: { unit }, message: 'Image removed' });
+};
+
+export const requestRefurbishedParts = async (req, res) => {
+  const result = await refurbishedService.requestRefurbishedParts(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: result, message: 'Spare parts request prepared for WhatsApp' });
+};
+
+export const receiveRefurbishedParts = async (req, res) => {
+  const result = await refurbishedService.receiveRefurbishedParts(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: result, message: 'Spare parts receipt recorded' });
+};
+
+// ---- Vendors -----------------------------------------------------------
+
+export const listVendors = async (req, res) => {
+  sendSuccess(res, { data: await vendorService.listVendors(req.valid.query) });
+};
+
+export const getVendor = async (req, res) => {
+  sendSuccess(res, { data: { vendor: await vendorService.getVendor(req.valid.params.id) } });
+};
+
+export const createVendor = async (req, res) => {
+  const vendor = await vendorService.createVendor(req.valid.body, req.admin);
+  sendCreated(res, { data: { vendor }, message: 'Vendor added' });
+};
+
+export const updateVendor = async (req, res) => {
+  const vendor = await vendorService.updateVendor(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: { vendor }, message: 'Vendor updated' });
+};
+
+export const deleteVendor = async (req, res) => {
+  const result = await vendorService.deleteVendor(req.valid.params.id);
+  sendSuccess(res, { data: result, message: 'Vendor deleted' });
+};
+
+export const uploadVendorPaymentProof = async (req, res) => {
+  const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+  const vendor = await attachVendorPaymentProof(req.valid.params.id, req.body, status, req.admin);
+  sendSuccess(res, {
+    data: { vendor: vendorService.serializeVendor(vendor) },
+    message: 'Payment proof uploaded',
+  });
 };
 
 // ---- Staff & Permissions -----------------------------------------------

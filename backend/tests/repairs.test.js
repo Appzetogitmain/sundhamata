@@ -172,6 +172,7 @@ describe('Repairing & Service workflow', () => {
     expect(sale.body.data.purchase.repairJobId).toBe(repairJobId);
     expect(sale.body.data.purchase.repair).toEqual({
       jobCode: 'REP-001',
+      parts: [{ name: 'Battery', qty: 1, rate: 1200, amount: 1200 }],
       partsTotal: 1200,
       labourCharge: 300,
       advancePaid: 500,

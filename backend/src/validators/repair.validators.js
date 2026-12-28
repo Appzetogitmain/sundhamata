@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { REPAIR_DEVICES, REPAIR_STATUSES } from '../models/RepairJob.js';
+import { PART_SOURCES, PART_STATUSES, REPAIR_DEVICES, REPAIR_STATUSES } from '../models/RepairJob.js';
 import { objectIdSchema, optionalTextSchema, paginationSchema, searchSchema } from './common.js';
 
 const MAX_AMOUNT = 1_000_000;
@@ -22,9 +22,32 @@ const optionalDate = z.preprocess(
 );
 
 const partInputSchema = z.strictObject({
+  id: objectIdSchema.optional(),
   name: z.string({ error: 'Part name is required' }).trim().min(1, 'Part name is required').max(120),
   qty: z.coerce.number().int().min(1).max(100).default(1),
-  rate: money('Part rate'),
+  rate: money('Part rate').default(0),
+  vendorCost: money('Vendor cost').default(0).optional(),
+  source: z.enum(PART_SOURCES).default('self').optional(),
+  status: z.enum(PART_STATUSES).optional(),
+});
+
+export const requestPartsSchema = z.strictObject({
+  vendorId: objectIdSchema,
+  partIds: z.array(objectIdSchema).min(1, 'Select at least one spare part'),
+  note: optionalTextSchema(250).optional(),
+});
+
+export const receivePartsSchema = z.strictObject({
+  requestId: objectIdSchema,
+  items: z
+    .array(
+      z.strictObject({
+        partId: objectIdSchema,
+        vendorCost: money('Vendor cost'),
+        customerPrice: money('Customer price').optional(),
+      })
+    )
+    .default([]),
 });
 
 const deviceSchema = z.strictObject({

@@ -3,6 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Check,
+  MessageCircle,
+  PackageCheck,
   Plus,
   Printer,
   Receipt,
@@ -14,6 +16,11 @@ import { adminProductService } from '../../../services/adminProductService';
 import { adminStaffService } from '../../../services/adminStaffService';
 import { formatDate, formatINR } from '../../../utils/formatters';
 import { useToast } from '../context/ToastContext';
+import {
+  PartStatusBadge,
+  ReceiveVendorPartsModal,
+  RequestVendorPartsModal,
+} from '../components/VendorPartsModals';
 import {
   PatternLockModal,
   PatternMiniPreview,
@@ -69,6 +76,8 @@ export const RepairDetailPage = () => {
   const [labourCharge, setLabourCharge] = useState('0');
   const [advancePaid, setAdvancePaid] = useState('0');
   const [notes, setNotes] = useState('');
+  const [showRequestModal, setShowRequestModal] = useState(false);
+  const [receivingRequest, setReceivingRequest] = useState(null);
 
   const hydrate = useCallback((data) => {
     setJob(data);
@@ -124,7 +133,15 @@ export const RepairDetailPage = () => {
     try {
       const cleanedParts = parts
         .filter((p) => p.name.trim())
-        .map((p) => ({ name: p.name.trim(), qty: Number(p.qty) || 1, rate: Number(p.rate) || 0 }));
+        .map((p) => ({
+          ...(p.id ? { id: p.id } : {}),
+          name: p.name.trim(),
+          qty: Number(p.qty) || 1,
+          rate: p.source === 'vendor' && p.status !== 'received' ? 0 : Number(p.rate) || 0,
+          vendorCost: p.source === 'vendor' ? Number(p.vendorCost) || 0 : 0,
+          source: p.source ?? 'self',
+          ...(p.status ? { status: p.status } : {}),
+        }));
       let updated = await adminRepairService.update(id, {
         issue: { diagnosis: diagnosis.trim() || null },
         assignedTechnician: technician.trim() || null,
@@ -225,6 +242,33 @@ export const RepairDetailPage = () => {
   const grandTotal = partsTotal + (Number(labourCharge) || 0);
   const balanceDue = Math.max(0, grandTotal - (Number(advancePaid) || 0));
   const statusMeta = REPAIR_STATUS_META[job.status] ?? REPAIR_STATUS_META.received;
+  const savedPendingVendorParts = (job.parts ?? []).filter(
+    (p) => p.id && p.source === 'vendor' && p.status === 'pending'
+  );
+  const openPartRequests = (job.partRequests ?? []).filter((r) => r.status === 'requested');
+
+  const handleRequestVendorParts = async (payload) => {
+    const res = await adminRepairService.requestParts(id, payload);
+    hydrate(res.repair);
+    setEditingDetails(false);
+    showSuccess('WhatsApp Ready', `Request prepared for ${res.request?.vendorName || 'vendor'}.`);
+    return res;
+  };
+
+  const handleReceiveVendorParts = async (payload) => {
+    const res = await adminRepairService.receiveParts(id, payload);
+    hydrate(res.repair);
+    setEditingDetails(false);
+    const partsMsg = [
+      `${res.receivedCount} part(s) received`,
+      res.addedToVendorBalance > 0 ? `${formatINR(res.addedToVendorBalance)} added to vendor payable` : null,
+      res.unreceivedCount > 0 ? `${res.unreceivedCount} unchecked returned to Pending` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    showSuccess('Parts Updated', partsMsg);
+    return res;
+  };
 
   return (
     <div className="space-y-5 max-w-6xl mx-auto">
@@ -578,16 +622,74 @@ export const RepairDetailPage = () => {
                   </div>
                 )}
 
-                <div className="pt-2 border-t border-stone-100 space-y-1.5">
-                  <span className="font-semibold text-stone-800 block">Spare Parts Used</span>
+                <div className="pt-2 border-t border-stone-100 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-stone-800 block">Spare Parts Used</span>
+                    <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+                      {savedPendingVendorParts.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowRequestModal(true)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 cursor-pointer"
+                        >
+                          <MessageCircle className="w-3 h-3" />
+                          Send to Vendor ({savedPendingVendorParts.length})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {openPartRequests.length > 0 && (
+                    <div className="space-y-1.5 print:hidden">
+                      {openPartRequests.map((req) => (
+                        <div
+                          key={req.id}
+                          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-violet-50 border border-violet-200"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-violet-900">
+                              Waiting on {req.vendorName}
+                              <span className="text-violet-600 font-normal"> · {req.parts.length} part(s)</span>
+                            </p>
+                            <p className="text-[10.5px] text-violet-700 truncate">
+                              {req.parts.map((p) => `${p.name} (×${p.qty})`).join(', ')}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setReceivingRequest(req)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-violet-600 text-white text-[11px] font-semibold hover:bg-violet-700 cursor-pointer shrink-0"
+                          >
+                            <PackageCheck className="w-3 h-3" />
+                            Receive Parts
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {job.parts?.length > 0 ? (
                     <div className="divide-y divide-stone-100 rounded-lg border border-stone-100 overflow-hidden">
                       {job.parts.map((p, idx) => (
-                        <div key={idx} className="flex items-center justify-between px-3 py-2 bg-stone-50/50">
-                          <span className="font-medium text-stone-900">
-                            {p.name} <span className="text-stone-400 font-normal">× {p.qty}</span>
-                          </span>
-                          <span className="font-semibold text-stone-900 tabular-nums">{formatINR(p.amount)}</span>
+                        <div key={p.id || idx} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-stone-50/50">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <span className="font-medium text-stone-900">
+                              {p.name} <span className="text-stone-400 font-normal">× {p.qty}</span>
+                            </span>
+                            <PartStatusBadge source={p.source} status={p.status} vendorName={p.vendorName} />
+                          </div>
+                          <div className="text-right tabular-nums">
+                            {p.source === 'vendor' && (p.status === 'pending' || p.status === 'requested') ? (
+                              <span className="text-[11px] text-stone-400 italic">Price on receipt</span>
+                            ) : (
+                              <>
+                                <span className="font-semibold text-stone-900">{formatINR(p.amount)}</span>
+                                {p.source === 'vendor' && p.vendorAmount > 0 && (
+                                  <span className="block text-[10px] text-stone-500">
+                                    Vendor Cost: {formatINR(p.vendorAmount)}
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -598,7 +700,7 @@ export const RepairDetailPage = () => {
 
                 <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-stone-100">
                   <div>
-                    <span className="text-stone-500 block">Labour / Service Charge</span>
+                    <span className="text-stone-500 block">Service Charge</span>
                     <span className="font-semibold text-stone-900 tabular-nums">{formatINR(job.totals?.labourCharge ?? 0)}</span>
                   </div>
                   <div>
@@ -667,15 +769,32 @@ export const RepairDetailPage = () => {
 
             {/* Spare parts list */}
             <div className="space-y-2 pt-2 border-t border-stone-100">
-              <div className="flex items-center justify-between">
-                <label className="font-semibold text-stone-800">Spare Parts Used</label>
-                <button
-                  type="button"
-                  onClick={() => setParts((prev) => [...prev, { name: '', qty: 1, rate: 0 }])}
-                  className="inline-flex items-center gap-1 text-brand-700 font-semibold hover:underline cursor-pointer print:hidden"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Add Part
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="font-semibold text-stone-800">Spare Parts Used</label>
+                  <p className="text-[10.5px] text-stone-500">
+                    Choose <strong>Self</strong> (in-house stock) or <strong>Vendor</strong> (save first, then send on WhatsApp — no price needed).
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 print:hidden">
+                  {savedPendingVendorParts.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowRequestModal(true)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 cursor-pointer"
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      Send to Vendor ({savedPendingVendorParts.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setParts((prev) => [...prev, { name: '', qty: 1, rate: 0, source: 'self', status: 'self' }])}
+                    className="inline-flex items-center gap-1 text-brand-700 font-semibold hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Part
+                  </button>
+                </div>
               </div>
               {parts.length === 0 ? (
                 <p className="text-stone-400 italic">No spare parts added yet.</p>
@@ -686,81 +805,117 @@ export const RepairDetailPage = () => {
                     const matches = serviceProducts
                       .filter((sp) => !q || sp.name.toLowerCase().includes(q) || (sp.brand || '').toLowerCase().includes(q))
                       .slice(0, 8);
+                    const isVendor = (p.source ?? 'self') === 'vendor';
+                    const awaitingVendor = isVendor && p.status !== 'received';
                     return (
-                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                        <div className="col-span-6 relative">
-                          <input
-                            placeholder="Pick service product or type part..."
-                            value={p.name}
-                            onFocus={() => setOpenPartIdx(idx)}
-                            onBlur={() => setTimeout(() => setOpenPartIdx((cur) => (cur === idx ? null : cur)), 150)}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setOpenPartIdx(idx);
-                              setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, name: val } : x)));
-                            }}
-                            className="w-full px-2.5 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-                          />
-                          {openPartIdx === idx && matches.length > 0 && (
-                            <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto print:hidden">
-                              {matches.map((sp) => (
-                                <button
-                                  key={sp.id}
-                                  type="button"
-                                  onMouseDown={(e) => {
-                                    e.preventDefault();
-                                    setParts((prev) =>
-                                      prev.map((x, i) =>
-                                        i === idx
-                                          ? {
-                                              ...x,
-                                              name: sp.name,
-                                              rate: sp.lastPrice != null ? sp.lastPrice : x.rate,
-                                            }
-                                          : x
-                                      )
-                                    );
-                                    setOpenPartIdx(null);
-                                  }}
-                                  className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between gap-2 border-b border-stone-100 last:border-0 cursor-pointer"
-                                >
-                                  <span className="truncate font-medium text-stone-900">
-                                    {sp.name}
-                                    {sp.brand ? <span className="text-stone-400 font-normal"> · {sp.brand}</span> : null}
-                                  </span>
-                                  {sp.lastPrice != null && (
-                                    <span className="shrink-0 font-semibold text-emerald-700 tabular-nums">
-                                      {formatINR(sp.lastPrice)}
+                      <div key={p.id || idx} className="space-y-1">
+                        <div className="grid grid-cols-12 gap-2 items-center">
+                          <div className="col-span-5 relative">
+                            <input
+                              placeholder="Pick service product or type part..."
+                              value={p.name}
+                              onFocus={() => setOpenPartIdx(idx)}
+                              onBlur={() => setTimeout(() => setOpenPartIdx((cur) => (cur === idx ? null : cur)), 150)}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setOpenPartIdx(idx);
+                                setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, name: val } : x)));
+                              }}
+                              className="w-full px-2.5 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                            />
+                            {openPartIdx === idx && matches.length > 0 && (
+                              <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto print:hidden">
+                                {matches.map((sp) => (
+                                  <button
+                                    key={sp.id}
+                                    type="button"
+                                    onMouseDown={(e) => {
+                                      e.preventDefault();
+                                      setParts((prev) =>
+                                        prev.map((x, i) =>
+                                          i === idx
+                                            ? {
+                                                ...x,
+                                                name: sp.name,
+                                                rate: awaitingVendor ? 0 : sp.lastPrice != null ? sp.lastPrice : x.rate,
+                                              }
+                                            : x
+                                        )
+                                      );
+                                      setOpenPartIdx(null);
+                                    }}
+                                    className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between gap-2 border-b border-stone-100 last:border-0 cursor-pointer"
+                                  >
+                                    <span className="truncate font-medium text-stone-900">
+                                      {sp.name}
+                                      {sp.brand ? <span className="text-stone-400 font-normal"> · {sp.brand}</span> : null}
                                     </span>
-                                  )}
-                                </button>
-                              ))}
-                            </div>
-                          )}
+                                    {sp.lastPrice != null && (
+                                      <span className="shrink-0 font-semibold text-emerald-700 tabular-nums">
+                                        {formatINR(sp.lastPrice)}
+                                      </span>
+                                    )}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                          <select
+                            value={isVendor ? 'vendor' : 'self'}
+                            disabled={p.status === 'received' || p.status === 'requested'}
+                            onChange={(e) => {
+                              const nextSource = e.target.value;
+                              setParts((prev) =>
+                                prev.map((x, i) =>
+                                  i === idx
+                                    ? {
+                                        ...x,
+                                        source: nextSource,
+                                        status: nextSource === 'vendor' ? 'pending' : 'self',
+                                        rate: nextSource === 'vendor' ? 0 : x.rate,
+                                      }
+                                    : x
+                                )
+                              );
+                            }}
+                            className="col-span-2 px-1.5 py-1.5 border border-stone-300 rounded-lg bg-white text-[11px] font-medium disabled:opacity-60"
+                          >
+                            <option value="self">Self</option>
+                            <option value="vendor">Vendor</option>
+                          </select>
+                          <input
+                            type="number"
+                            min="1"
+                            placeholder="Qty"
+                            value={p.qty}
+                            onChange={(e) => setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, qty: e.target.value } : x)))}
+                            className="col-span-1 px-1 py-1.5 border border-stone-300 rounded-lg text-center"
+                          />
+                          <input
+                            type="number"
+                            min="0"
+                            disabled={awaitingVendor}
+                            placeholder={awaitingVendor ? 'On receipt' : 'Price'}
+                            value={awaitingVendor ? '' : p.rate}
+                            onChange={(e) => setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, rate: e.target.value } : x)))}
+                            className="col-span-3 px-2 py-1.5 border border-stone-300 rounded-lg text-right disabled:bg-stone-100 disabled:text-stone-400"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setParts((prev) => prev.filter((_, i) => i !== idx))}
+                            className="col-span-1 text-stone-400 hover:text-rose-600 flex justify-center cursor-pointer print:hidden"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
-                        <input
-                          type="number"
-                          min="1"
-                          placeholder="Qty"
-                          value={p.qty}
-                          onChange={(e) => setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, qty: e.target.value } : x)))}
-                          className="col-span-2 px-2 py-1.5 border border-stone-300 rounded-lg text-center"
-                        />
-                        <input
-                          type="number"
-                          min="0"
-                          placeholder="Rate"
-                          value={p.rate}
-                          onChange={(e) => setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, rate: e.target.value } : x)))}
-                          className="col-span-3 px-2 py-1.5 border border-stone-300 rounded-lg text-right"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setParts((prev) => prev.filter((_, i) => i !== idx))}
-                          className="col-span-1 text-stone-400 hover:text-rose-600 flex justify-center cursor-pointer print:hidden"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {p.id && isVendor && (
+                          <div className="pl-1 flex items-center gap-2">
+                            <PartStatusBadge source={p.source} status={p.status} vendorName={p.vendorName} />
+                            {p.status === 'received' && p.vendorAmount > 0 && (
+                              <span className="text-[10px] text-stone-500">Vendor Cost: {formatINR(p.vendorAmount)}</span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -770,7 +925,7 @@ export const RepairDetailPage = () => {
 
             <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-stone-100">
               <div className="space-y-1">
-                <label className="font-medium text-stone-700">Labour / Service Charge (₹)</label>
+                <label className="font-medium text-stone-700">Service Charge (₹)</label>
                 <input
                   type="number"
                   min="0"
@@ -810,7 +965,7 @@ export const RepairDetailPage = () => {
           <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-2.5 shadow-2xs text-xs">
             <h2 className="text-sm font-semibold text-stone-900">Cost Summary</h2>
             <div className="flex justify-between"><span className="text-stone-500">Parts Total</span><span className="tabular-nums font-medium">{formatINR(partsTotal)}</span></div>
-            <div className="flex justify-between"><span className="text-stone-500">Labour Charge</span><span className="tabular-nums font-medium">{formatINR(Number(labourCharge) || 0)}</span></div>
+            <div className="flex justify-between"><span className="text-stone-500">Service Charge</span><span className="tabular-nums font-medium">{formatINR(Number(labourCharge) || 0)}</span></div>
             <div className="flex justify-between pt-2 border-t border-stone-100 text-sm font-semibold text-stone-900">
               <span>Total</span><span className="tabular-nums">{formatINR(grandTotal)}</span>
             </div>
@@ -840,6 +995,25 @@ export const RepairDetailPage = () => {
           readOnly
           initialPattern={parsePasscodeNote(job.device.passcodeNote).pattern}
           onClose={() => setViewingPattern(false)}
+        />
+      )}
+
+      {showRequestModal && (
+        <RequestVendorPartsModal
+          refCode={job.jobCode}
+          deviceLabel={[job.device?.brand, job.device?.model].filter((x) => x && x !== '—').join(' ')}
+          pendingParts={savedPendingVendorParts}
+          onClose={() => setShowRequestModal(false)}
+          onSubmit={handleRequestVendorParts}
+        />
+      )}
+
+      {receivingRequest && (
+        <ReceiveVendorPartsModal
+          request={receivingRequest}
+          customerPriceLabel="Customer Price (₹)"
+          onClose={() => setReceivingRequest(null)}
+          onSubmit={handleReceiveVendorParts}
         />
       )}
     </div>

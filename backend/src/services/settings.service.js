@@ -1,5 +1,7 @@
+import bcrypt from 'bcryptjs';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
+import { ROLES } from '../config/permissions.js';
 import { Offer } from '../models/Offer.js';
 import { offerIdOfChoice, SETTINGS_KEY, StoreSettings, welcomeVouchersOf } from '../models/StoreSettings.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -84,12 +86,49 @@ export const updateSettings = async (patch, admin) => {
       }
     }
   }
-  const $set = { ...toSetPaths(patch), updatedBy: admin._id };
+  const { security, ...restPatch } = patch;
+  const $set = { ...toSetPaths(restPatch), updatedBy: admin._id };
+
+  if (security?.vendorPaymentPin !== undefined) {
+    if (admin?.role !== ROLES.ADMIN) {
+      throw ApiError.forbidden('Only an administrator can set or change the payment secret PIN');
+    }
+    $set['security.vendorPaymentPinHash'] = security.vendorPaymentPin
+      ? await bcrypt.hash(String(security.vendorPaymentPin), 10)
+      : null;
+  }
+
   const updated = await StoreSettings.findOneAndUpdate(
     { key: SETTINGS_KEY },
     { $set },
     { returnDocument: 'after', runValidators: true }
   ).lean();
-  logger.info({ adminId: admin._id.toString(), fields: Object.keys($set) }, 'Store settings updated');
+  const loggedFields = Object.keys($set).map((f) =>
+    f === 'security.vendorPaymentPinHash' ? 'security.vendorPaymentPin' : f
+  );
+  logger.info({ adminId: admin._id.toString(), fields: loggedFields }, 'Store settings updated');
   return updated;
+};
+
+/**
+ * Verifies the admin-configured secret PIN required to update vendor payment status.
+ */
+export const verifyVendorPaymentPin = async (pin) => {
+  const settings = await getSettings();
+  const hash = settings?.security?.vendorPaymentPinHash;
+  if (!hash) {
+    throw ApiError.conflict(
+      'Payment secret PIN is not set yet. Ask the admin to set it in Store Settings.'
+    );
+  }
+  const cleanPin = typeof pin === 'string' ? pin.trim() : '';
+  if (!cleanPin) {
+    throw ApiError.unprocessable('Secret PIN is required to update payment status', [
+      { field: 'paymentPin', message: 'Enter the secret PIN' },
+    ]);
+  }
+  const valid = await bcrypt.compare(cleanPin, hash);
+  if (!valid) {
+    throw ApiError.forbidden('Incorrect secret PIN');
+  }
 };

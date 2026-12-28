@@ -29,6 +29,8 @@ import {
   inquiryIdParamsSchema,
   listRepairsQuerySchema,
   problemSuggestionsQuerySchema,
+  receivePartsSchema,
+  requestPartsSchema,
   updateRepairJobSchema,
   updateRepairStatusSchema,
 } from '../validators/repair.validators.js';
@@ -38,6 +40,12 @@ import {
   listRefurbishedQuerySchema,
   updateRefurbishedSchema,
 } from '../validators/refurbished.validators.js';
+import {
+  createVendorSchema,
+  listVendorsQuerySchema,
+  updateVendorSchema,
+} from '../validators/vendor.validators.js';
+import { REFURBISHED_IMAGE_SLOTS } from '../models/RefurbishedPhone.js';
 import { updateStartupAdSchema } from '../validators/startupAd.validators.js';
 import { legalKeyParamsSchema, updateLegalSchema } from '../validators/legal.validators.js';
 import {
@@ -49,6 +57,10 @@ import {
 
 const activityQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(50).default(20) });
 const billUploadQuerySchema = z.object({ filename: z.string().trim().max(255).optional() });
+const refurbishedImageParamsSchema = z.object({
+  id: objectIdSchema,
+  slot: z.enum(REFURBISHED_IMAGE_SLOTS),
+});
 const couponCodeParamsSchema = z.object({ code: z.string().trim().min(1).max(40) });
 const redeemCouponBodySchema = z.strictObject({
   amount: z.coerce
@@ -227,6 +239,18 @@ export const createAdminRouter = () => {
     admin.updateRepairStatus
   );
   router.delete('/repairs/:id', can(P.PURCHASES_DELETE), validate({ params: idParamsSchema }), admin.deleteRepair);
+  router.post(
+    '/repairs/:id/parts/request',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: requestPartsSchema }),
+    admin.requestRepairParts
+  );
+  router.post(
+    '/repairs/:id/parts/receive',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: receivePartsSchema }),
+    admin.receiveRepairParts
+  );
 
   // Refurbished Phones (IMEI-tracked pre-owned inventory)
   router.get('/refurbished', can(P.PURCHASES_READ), validate({ query: listRefurbishedQuerySchema }), admin.listRefurbished);
@@ -239,6 +263,51 @@ export const createAdminRouter = () => {
     admin.updateRefurbished
   );
   router.delete('/refurbished/:id', can(P.PURCHASES_DELETE), validate({ params: idParamsSchema }), admin.deleteRefurbished);
+  // Refurbished phone photos (front, back, extra) = raw image body
+  router.post(
+    '/refurbished/:id/images/:slot',
+    can(P.PURCHASES_WRITE),
+    validate({ params: refurbishedImageParamsSchema }),
+    rawImageUpload,
+    admin.uploadRefurbishedImage
+  );
+  router.delete(
+    '/refurbished/:id/images/:slot',
+    can(P.PURCHASES_WRITE),
+    validate({ params: refurbishedImageParamsSchema }),
+    admin.deleteRefurbishedImage
+  );
+  router.post(
+    '/refurbished/:id/parts/request',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: requestPartsSchema }),
+    admin.requestRefurbishedParts
+  );
+  router.post(
+    '/refurbished/:id/parts/receive',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: receivePartsSchema }),
+    admin.receiveRefurbishedParts
+  );
+
+  // Vendors (supplier profiles, GST, bank details, payment terms & payables)
+  router.get('/vendors', can(P.PURCHASES_READ), validate({ query: listVendorsQuerySchema }), admin.listVendors);
+  router.post('/vendors', can(P.PURCHASES_WRITE), validate({ body: createVendorSchema }), admin.createVendor);
+  router.get('/vendors/:id', can(P.PURCHASES_READ), validate({ params: idParamsSchema }), admin.getVendor);
+  router.patch(
+    '/vendors/:id',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: updateVendorSchema }),
+    admin.updateVendor
+  );
+  router.delete('/vendors/:id', can(P.PURCHASES_DELETE), validate({ params: idParamsSchema }), admin.deleteVendor);
+  router.post(
+    '/vendors/:id/payment-proof',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema }),
+    rawImageUpload,
+    admin.uploadVendorPaymentProof
+  );
 
   // Staff & Permissions (reuses Admin model with scoped roles)
   router.get('/staff', can(P.STAFF_READ), validate({ query: listStaffQuerySchema }), admin.listStaff);

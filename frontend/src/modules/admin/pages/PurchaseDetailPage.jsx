@@ -788,6 +788,24 @@ export const PurchaseDetailPage = () => {
                       <span className="font-mono font-semibold text-stone-800">{purchase.repair.jobCode}</span>
                     )}
                   </div>
+                  {purchase.repair.parts?.length > 0 && (
+                    <div className="rounded-lg bg-stone-50 border border-stone-200/70 px-3 py-2 space-y-1 my-1">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-wide text-stone-500 block">
+                        Parts Used
+                      </span>
+                      {purchase.repair.parts.map((part, idx) => (
+                        <div key={`${part.name}-${idx}`} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="text-stone-800 truncate">
+                            {part.name}
+                            {part.qty > 1 && <span className="text-stone-500"> × {part.qty}</span>}
+                          </span>
+                          <span className="font-medium text-stone-700 tabular-nums shrink-0">
+                            {part.amount > 0 ? formatINR(part.amount) : '—'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {purchase.repair.partsTotal > 0 && (
                     <div className="flex items-center justify-between">
                       <span className="text-stone-500">Parts Total</span>
@@ -798,7 +816,7 @@ export const PurchaseDetailPage = () => {
                   )}
                   {purchase.repair.labourCharge > 0 && (
                     <div className="flex items-center justify-between">
-                      <span className="text-stone-500">Labour / Service Charge</span>
+                      <span className="text-stone-500">Service Charge</span>
                       <span className="font-medium text-stone-800 tabular-nums">
                         {formatINR(purchase.repair.labourCharge)}
                       </span>
