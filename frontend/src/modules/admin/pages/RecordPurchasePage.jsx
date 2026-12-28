@@ -1554,8 +1554,26 @@ export const RecordPurchasePage = () => {
           </button>
         </div>
       )}
-      {linkedRepairJob && (linkedRepairJob.totals?.partsTotal > 0 || linkedRepairJob.totals?.labourCharge > 0 || linkedRepairJob.totals?.advancePaid > 0) && (
+      {linkedRepairJob && (linkedRepairJob.parts?.length > 0 || linkedRepairJob.totals?.partsTotal > 0 || linkedRepairJob.totals?.labourCharge > 0 || linkedRepairJob.totals?.advancePaid > 0) && (
               <div className="pt-2.5 border-t border-emerald-100 space-y-1.5 text-xs">
+                {linkedRepairJob.parts?.length > 0 && (
+                  <div className="rounded-lg bg-stone-50 border border-stone-200/70 px-2.5 py-2 space-y-1">
+                    <span className="text-[10px] font-semibold uppercase tracking-wide text-stone-500 block">
+                      Parts Used
+                    </span>
+                    {linkedRepairJob.parts.map((part, idx) => (
+                      <div key={part.id ?? `${part.name}-${idx}`} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="text-stone-700 truncate">
+                          {part.name}
+                          {part.qty > 1 && <span className="text-stone-400"> × {part.qty}</span>}
+                        </span>
+                        <span className="tabular-nums text-stone-800 font-medium shrink-0">
+                          {part.amount > 0 ? formatINR(part.amount) : '—'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 {linkedRepairJob.totals?.partsTotal > 0 && (
                   <div className="flex justify-between text-stone-500">
                     <span>Parts Total</span>
@@ -1566,7 +1584,7 @@ export const RecordPurchasePage = () => {
                 )}
                 {linkedRepairJob.totals?.labourCharge > 0 && (
                   <div className="flex justify-between text-stone-500">
-                    <span>Labour / Service Charge</span>
+                    <span>Service Charge</span>
                     <span className="tabular-nums text-stone-800 font-medium">
                       {formatINR(linkedRepairJob.totals.labourCharge)}
                     </span>

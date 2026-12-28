@@ -29,14 +29,56 @@ export const parseRepairCode = (text) => {
   return m ? Number(m[1]) : null;
 };
 
+export const PART_SOURCES = Object.freeze(['self', 'vendor']);
+export const PART_STATUSES = Object.freeze(['pending', 'requested', 'received', 'self']);
+
 const partSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true, maxlength: 120 },
     qty: { type: Number, required: true, min: 1, max: 100, default: 1 },
-    rate: { type: Number, required: true, min: 0 },
-    amount: { type: Number, required: true, min: 0 },
+    // Customer price per unit (used for billing totals)
+    rate: { type: Number, required: true, min: 0, default: 0 },
+    amount: { type: Number, required: true, min: 0, default: 0 },
+    // Vendor cost per unit (separate from customer price; added to vendor payable balance on receipt)
+    vendorCost: { type: Number, min: 0, default: 0 },
+    vendorAmount: { type: Number, min: 0, default: 0 },
+    source: { type: String, enum: PART_SOURCES, default: 'self' },
+    status: { type: String, enum: PART_STATUSES, default: 'self' },
+    vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+    vendorName: { type: String, trim: true, maxlength: 100, default: null },
+    vendorMobile: { type: String, trim: true, maxlength: 20, default: null },
+    requestedAt: { type: Date, default: null },
+    receivedAt: { type: Date, default: null },
+  },
+  { _id: true }
+);
+
+const partRequestItemSchema = new mongoose.Schema(
+  {
+    partId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    qty: { type: Number, required: true, min: 1, default: 1 },
   },
   { _id: false }
+);
+
+const partRequestSchema = new mongoose.Schema(
+  {
+    vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', required: true },
+    vendorCode: { type: String, trim: true, default: null },
+    vendorName: { type: String, required: true, trim: true, maxlength: 100 },
+    vendorMobile: { type: String, required: true, trim: true, maxlength: 20 },
+    parts: { type: [partRequestItemSchema], default: [] },
+    receivedPartIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
+    status: { type: String, enum: ['requested', 'partial', 'received'], default: 'requested' },
+    totalVendorAmount: { type: Number, min: 0, default: 0 },
+    note: { type: String, trim: true, maxlength: 250, default: null },
+    requestedAt: { type: Date, default: Date.now },
+    receivedAt: { type: Date, default: null },
+    requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    receivedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+  },
+  { _id: true }
 );
 
 const statusHistorySchema = new mongoose.Schema(
@@ -88,6 +130,7 @@ const repairJobSchema = new mongoose.Schema(
     },
 
     parts: { type: [partSchema], default: [] },
+    partRequests: { type: [partRequestSchema], default: [] },
     labourCharge: { type: Number, min: 0, default: 0 },
     advancePaid: { type: Number, min: 0, default: 0 },
 

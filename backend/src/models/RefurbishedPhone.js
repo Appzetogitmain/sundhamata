@@ -10,6 +10,7 @@ export const REFURBISHED_STATUSES = Object.freeze([
   'scrap',
 ]);
 export const REFURBISHED_SOURCES = Object.freeze(['customer_buyback', 'exchange', 'dealer', 'other']);
+export const REFURBISHED_IMAGE_SLOTS = Object.freeze(['front', 'back', 'extra']);
 export const CHECKLIST_KEYS = Object.freeze([
   'screen',
   'battery',
@@ -32,20 +33,75 @@ export const parseRefurbishedCode = (text) => {
   return m ? Number(m[1]) : null;
 };
 
+export const PART_SOURCES = Object.freeze(['self', 'vendor']);
+export const PART_STATUSES = Object.freeze(['pending', 'requested', 'received', 'self']);
+
 const refurbCostSchema = new mongoose.Schema(
   {
     label: { type: String, required: true, trim: true, maxlength: 120 },
-    amount: { type: Number, required: true, min: 0 },
+    qty: { type: Number, min: 1, max: 100, default: 1 },
+    // Customer / unit refurb cost total (used for totalCost & profit calculations)
+    amount: { type: Number, required: true, min: 0, default: 0 },
+    // Vendor cost per unit (separate from customer/refurb price; added to vendor payable balance on receipt)
+    vendorCost: { type: Number, min: 0, default: 0 },
+    vendorAmount: { type: Number, min: 0, default: 0 },
+    source: { type: String, enum: PART_SOURCES, default: 'self' },
+    status: { type: String, enum: PART_STATUSES, default: 'self' },
+    vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+    vendorName: { type: String, trim: true, maxlength: 100, default: null },
+    vendorMobile: { type: String, trim: true, maxlength: 20, default: null },
+    requestedAt: { type: Date, default: null },
+    receivedAt: { type: Date, default: null },
     note: { type: String, trim: true, maxlength: 250, default: null },
     at: { type: Date, default: Date.now },
   },
+  { _id: true }
+);
+
+const partRequestItemSchema = new mongoose.Schema(
+  {
+    partId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    name: { type: String, required: true, trim: true, maxlength: 120 },
+    qty: { type: Number, required: true, min: 1, default: 1 },
+  },
   { _id: false }
+);
+
+const partRequestSchema = new mongoose.Schema(
+  {
+    vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', required: true },
+    vendorCode: { type: String, trim: true, default: null },
+    vendorName: { type: String, required: true, trim: true, maxlength: 100 },
+    vendorMobile: { type: String, required: true, trim: true, maxlength: 20 },
+    parts: { type: [partRequestItemSchema], default: [] },
+    receivedPartIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
+    status: { type: String, enum: ['requested', 'partial', 'received'], default: 'requested' },
+    totalVendorAmount: { type: Number, min: 0, default: 0 },
+    note: { type: String, trim: true, maxlength: 250, default: null },
+    requestedAt: { type: Date, default: Date.now },
+    receivedAt: { type: Date, default: null },
+    requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    receivedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+  },
+  { _id: true }
 );
 
 const checklistItemSchema = new mongoose.Schema(
   {
     status: { type: String, enum: ['pass', 'fail', 'pending'], default: 'pending' },
     note: { type: String, trim: true, maxlength: 200, default: null },
+  },
+  { _id: false }
+);
+
+const imageSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true },
+    fileId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    contentType: { type: String, required: true },
+    size: { type: Number, required: true },
+    uploadedAt: { type: Date, default: Date.now },
+    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
   },
   { _id: false }
 );
@@ -92,8 +148,16 @@ const refurbishedPhoneSchema = new mongoose.Schema(
       sellingPrice: { type: Number, min: 0, default: 0 },
     },
 
+    partRequests: { type: [partRequestSchema], default: [] },
+
     status: { type: String, enum: REFURBISHED_STATUSES, default: 'qc_pending' },
     notes: { type: String, trim: true, maxlength: 1000, default: null },
+
+    images: {
+      front: { type: imageSchema, default: null },
+      back: { type: imageSchema, default: null },
+      extra: { type: imageSchema, default: null },
+    },
 
     // Linked Sales invoice (Purchase) once sold through the existing Sales module
     purchaseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Purchase', default: null },
@@ -110,5 +174,8 @@ const refurbishedPhoneSchema = new mongoose.Schema(
 refurbishedPhoneSchema.index({ status: 1, createdAt: -1 });
 refurbishedPhoneSchema.index({ brand: 1, model: 1 });
 refurbishedPhoneSchema.index({ purchaseId: 1 }, { sparse: true });
+refurbishedPhoneSchema.index({ 'images.front.key': 1 }, { sparse: true });
+refurbishedPhoneSchema.index({ 'images.back.key': 1 }, { sparse: true });
+refurbishedPhoneSchema.index({ 'images.extra.key': 1 }, { sparse: true });
 
 export const RefurbishedPhone = mongoose.model('RefurbishedPhone', refurbishedPhoneSchema);

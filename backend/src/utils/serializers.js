@@ -99,6 +99,12 @@ export const serializePurchase = (p, { audience = 'admin' } = {}) => {
     repair: p.repair
       ? {
           jobCode: p.repair.jobCode,
+          parts: (p.repair.parts ?? []).map((part) => ({
+            name: part.name,
+            qty: part.qty ?? 1,
+            rate: part.rate ?? 0,
+            amount: part.amount ?? 0,
+          })),
           partsTotal: p.repair.partsTotal ?? 0,
           labourCharge: p.repair.labourCharge ?? 0,
           advancePaid: p.repair.advancePaid ?? 0,
@@ -287,6 +293,7 @@ export const serializeSettings = (s) => ({
   ...serializePublicStore(s),
   tax: { gstRatePercent: s.tax?.gstRatePercent ?? 18 },
   offers: { welcomeVouchers: welcomeVouchersOf(s) },
+  security: { hasVendorPaymentPin: Boolean(s.security?.vendorPaymentPinHash) },
   updatedAt: s.updatedAt,
 });
 

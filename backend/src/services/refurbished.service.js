@@ -1,12 +1,16 @@
-import { RefurbishedPhone, nextSequence } from '../models/index.js';
+import { RefurbishedPhone, Vendor, nextSequence } from '../models/index.js';
 import {
   CHECKLIST_KEYS,
+  REFURBISHED_IMAGE_SLOTS,
   REFURBISHED_SEQUENCE,
   formatRefurbishedCode,
   parseRefurbishedCode,
 } from '../models/RefurbishedPhone.js';
+import { formatVendorCode } from '../models/Vendor.js';
+import { deleteRefurbishedImageFiles } from './refurbishedImage.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildPagination, containsRegex, paginated } from '../utils/query.js';
+import { buildSparePartsWhatsAppMessage, buildWhatsAppUrl } from '../utils/whatsapp.js';
 
 const roundMoney = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
@@ -19,11 +23,78 @@ const STATUS_LABELS = Object.freeze({
   scrap: 'Scrap',
 });
 
+const serializePartRequest = (r) => ({
+  id: r._id?.toString() ?? null,
+  vendorId: r.vendorId?.toString() ?? null,
+  vendorCode: r.vendorCode ?? null,
+  vendorName: r.vendorName,
+  vendorMobile: r.vendorMobile,
+  parts: (r.parts ?? []).map((p) => ({
+    partId: p.partId?.toString() ?? null,
+    name: p.name,
+    qty: p.qty,
+  })),
+  receivedPartIds: (r.receivedPartIds ?? []).map((id) => id.toString()),
+  status: r.status ?? 'requested',
+  totalVendorAmount: roundMoney(r.totalVendorAmount ?? 0),
+  note: r.note ?? null,
+  requestedAt: r.requestedAt ?? null,
+  receivedAt: r.receivedAt ?? null,
+});
+
+const computeRefurbCosts = (incoming = [], existing = []) => {
+  const existingById = new Map(existing.map((c) => [c._id?.toString(), c]));
+  return incoming.map((c) => {
+    const prev = c.id ? existingById.get(String(c.id)) : null;
+    const qty = Number(c.qty ?? prev?.qty) || 1;
+    const source = c.source ?? prev?.source ?? 'self';
+    let status = c.status ?? prev?.status ?? (source === 'vendor' ? 'pending' : 'self');
+    if (source === 'self') status = 'self';
+    if (source === 'vendor' && status === 'self') status = 'pending';
+
+    const amount = source === 'vendor' && (status === 'pending' || status === 'requested')
+      ? 0
+      : roundMoney(c.amount ?? prev?.amount ?? 0);
+    const vendorCost = source === 'self'
+      ? 0
+      : roundMoney(c.vendorCost ?? prev?.vendorCost ?? 0);
+
+    return {
+      ...(prev?._id ? { _id: prev._id } : {}),
+      label: String(c.label).trim(),
+      qty,
+      amount,
+      vendorCost,
+      vendorAmount: roundMoney(qty * vendorCost),
+      source,
+      status,
+      vendorId: source === 'vendor' && status !== 'pending' ? prev?.vendorId ?? null : null,
+      vendorName: source === 'vendor' && status !== 'pending' ? prev?.vendorName ?? null : null,
+      vendorMobile: source === 'vendor' && status !== 'pending' ? prev?.vendorMobile ?? null : null,
+      requestedAt: source === 'vendor' && status !== 'pending' ? prev?.requestedAt ?? null : null,
+      receivedAt: source === 'vendor' && status === 'received' ? prev?.receivedAt ?? null : null,
+      note: c.note ?? prev?.note ?? null,
+      at: prev?.at ?? new Date(),
+    };
+  });
+};
+
 const computePricing = (pricing = {}, soldPrice = null) => {
   const buyInPrice = roundMoney(pricing.buyInPrice ?? 0);
   const refurbCosts = (pricing.refurbCosts ?? []).map((c) => ({
+    id: c._id?.toString() ?? null,
     label: String(c.label).trim(),
+    qty: Number(c.qty) || 1,
     amount: roundMoney(c.amount),
+    vendorCost: roundMoney(c.vendorCost ?? 0),
+    vendorAmount: roundMoney(c.vendorAmount ?? 0),
+    source: c.source ?? 'self',
+    status: c.status ?? 'self',
+    vendorId: c.vendorId ? c.vendorId.toString() : null,
+    vendorName: c.vendorName ?? null,
+    vendorMobile: c.vendorMobile ?? null,
+    requestedAt: c.requestedAt ?? null,
+    receivedAt: c.receivedAt ?? null,
     note: c.note ?? null,
     at: c.at ?? new Date(),
   }));
@@ -68,9 +139,27 @@ export const serializeRefurbished = (u) => {
       referenceNote: u.source?.referenceNote ?? null,
     },
     pricing: p,
+    partRequests: (u.partRequests ?? []).map(serializePartRequest),
     status: u.status,
     statusLabel: STATUS_LABELS[u.status] ?? u.status,
     notes: u.notes ?? null,
+    images: Object.fromEntries(
+      REFURBISHED_IMAGE_SLOTS.map((slot) => {
+        const img = u.images?.[slot];
+        return [
+          slot,
+          img?.key
+            ? {
+                key: img.key,
+                path: `/refurbished-images/${img.key}`,
+                contentType: img.contentType,
+                size: img.size,
+                uploadedAt: img.uploadedAt,
+              }
+            : null,
+        ];
+      })
+    ),
     sale: {
       purchaseId: u.purchaseId ? u.purchaseId.toString() : null,
       invoiceNumber: u.invoiceNumber ?? null,
@@ -215,12 +304,7 @@ export const updateRefurbished = async (id, patch, admin) => {
     if (patch.pricing.buyInPrice !== undefined) unit.pricing.buyInPrice = roundMoney(patch.pricing.buyInPrice);
     if (patch.pricing.sellingPrice !== undefined) unit.pricing.sellingPrice = roundMoney(patch.pricing.sellingPrice);
     if (patch.pricing.refurbCosts !== undefined) {
-      unit.pricing.refurbCosts = patch.pricing.refurbCosts.map((c) => ({
-        label: c.label.trim(),
-        amount: roundMoney(c.amount),
-        note: c.note ?? null,
-        at: new Date(),
-      }));
+      unit.pricing.refurbCosts = computeRefurbCosts(patch.pricing.refurbCosts, unit.pricing.refurbCosts ?? []);
     }
   }
   unit.updatedBy = admin._id;
@@ -243,7 +327,152 @@ export const deleteRefurbished = async (id) => {
     throw ApiError.conflict('Cannot delete a refurbished phone that has already been sold');
   }
   await RefurbishedPhone.deleteOne({ _id: unit._id });
+  const fileIds = REFURBISHED_IMAGE_SLOTS.map((s) => unit.images?.[s]?.fileId).filter(Boolean);
+  if (fileIds.length) await deleteRefurbishedImageFiles(fileIds);
   return { deleted: true, unitCode: formatRefurbishedCode(unit.unitNumber) };
+};
+
+export const requestRefurbishedParts = async (id, { vendorId, partIds, note }, admin) => {
+  const [unit, vendor] = await Promise.all([
+    RefurbishedPhone.findById(id),
+    Vendor.findById(vendorId).lean(),
+  ]);
+  if (!unit) throw ApiError.notFound('Refurbished phone not found');
+  if (!vendor) throw ApiError.notFound('Vendor not found');
+  if (unit.status === 'sold') {
+    throw ApiError.conflict('Cannot request parts for a sold refurbished phone.');
+  }
+
+  const idSet = new Set(partIds.map(String));
+  const selected = [];
+  const now = new Date();
+
+  for (const part of unit.pricing.refurbCosts) {
+    const pid = part._id?.toString();
+    if (!idSet.has(pid)) continue;
+    if (part.status === 'received') {
+      throw ApiError.conflict(`Part "${part.label}" has already been received.`);
+    }
+    part.source = 'vendor';
+    part.status = 'requested';
+    part.vendorId = vendor._id;
+    part.vendorName = vendor.name;
+    part.vendorMobile = vendor.mobile;
+    part.requestedAt = now;
+    selected.push({ partId: part._id, name: part.label, qty: part.qty || 1 });
+  }
+
+  if (selected.length === 0) {
+    throw ApiError.unprocessable('No valid pending spare parts were selected.');
+  }
+
+  unit.partRequests.push({
+    vendorId: vendor._id,
+    vendorCode: formatVendorCode(vendor.vendorNumber),
+    vendorName: vendor.name,
+    vendorMobile: vendor.mobile,
+    parts: selected,
+    receivedPartIds: [],
+    status: 'requested',
+    totalVendorAmount: 0,
+    note: note ?? null,
+    requestedAt: now,
+    requestedBy: admin._id,
+  });
+  unit.updatedBy = admin._id;
+  await unit.save();
+
+  const unitCode = formatRefurbishedCode(unit.unitNumber);
+  const deviceLabel = [unit.brand, unit.model, unit.variant].filter(Boolean).join(' ').trim() || 'Refurbished Phone';
+  const message = buildSparePartsWhatsAppMessage({
+    vendorName: vendor.contactPerson || vendor.name,
+    refCode: unitCode,
+    deviceLabel,
+    parts: selected,
+    note: note ?? null,
+  });
+  const whatsappUrl = buildWhatsAppUrl(vendor.mobile, message);
+
+  return {
+    unit: serializeRefurbished(unit.toObject()),
+    request: serializePartRequest(unit.partRequests[unit.partRequests.length - 1]),
+    whatsappMessage: message,
+    whatsappUrl,
+  };
+};
+
+export const receiveRefurbishedParts = async (id, { requestId, items }, admin) => {
+  const unit = await RefurbishedPhone.findById(id);
+  if (!unit) throw ApiError.notFound('Refurbished phone not found');
+
+  const reqEntry = unit.partRequests.id(requestId);
+  if (!reqEntry) throw ApiError.notFound('Spare parts request not found');
+  if (reqEntry.status !== 'requested') {
+    throw ApiError.conflict('This spare parts request has already been processed.');
+  }
+
+  const itemMap = new Map(items.map((it) => [String(it.partId), it]));
+  const requestedIds = new Set(reqEntry.parts.map((p) => p.partId.toString()));
+  const now = new Date();
+  let totalVendorAmount = 0;
+  const receivedIds = [];
+
+  for (const part of unit.pricing.refurbCosts) {
+    const pid = part._id?.toString();
+    if (!requestedIds.has(pid)) continue;
+
+    const checked = itemMap.get(pid);
+    if (checked) {
+      const qty = Number(part.qty) || 1;
+      const vendorCost = roundMoney(checked.vendorCost);
+      const vendorAmount = roundMoney(qty * vendorCost);
+      const customerUnitPrice =
+        checked.customerPrice !== undefined ? roundMoney(checked.customerPrice) : vendorCost;
+
+      part.status = 'received';
+      part.vendorCost = vendorCost;
+      part.vendorAmount = vendorAmount;
+      part.amount = roundMoney(qty * customerUnitPrice);
+      part.receivedAt = now;
+      totalVendorAmount = roundMoney(totalVendorAmount + vendorAmount);
+      receivedIds.push(part._id);
+    } else {
+      // Unchecked part: reset back to pending so it can be requested from another vendor
+      part.status = 'pending';
+      part.vendorId = null;
+      part.vendorName = null;
+      part.vendorMobile = null;
+      part.requestedAt = null;
+    }
+  }
+
+  reqEntry.receivedPartIds = receivedIds;
+  reqEntry.totalVendorAmount = totalVendorAmount;
+  reqEntry.receivedAt = now;
+  reqEntry.receivedBy = admin._id;
+  reqEntry.status =
+    receivedIds.length === 0
+      ? 'partial'
+      : receivedIds.length === reqEntry.parts.length
+      ? 'received'
+      : 'partial';
+
+  unit.updatedBy = admin._id;
+  await unit.save();
+
+  if (totalVendorAmount > 0) {
+    await Vendor.updateOne(
+      { _id: reqEntry.vendorId },
+      { $inc: { currentBalance: totalVendorAmount } }
+    );
+  }
+
+  return {
+    unit: serializeRefurbished(unit.toObject()),
+    receivedCount: receivedIds.length,
+    unreceivedCount: reqEntry.parts.length - receivedIds.length,
+    addedToVendorBalance: totalVendorAmount,
+  };
 };
 
 /** Atomic helper called from purchase.service.js when selling a refurbished phone. */

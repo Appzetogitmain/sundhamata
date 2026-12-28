@@ -107,6 +107,16 @@ export const updateSettingsSchema = z
         admin: themeSectionSchema(THEME_COLOR_KEYS.admin),
       })
       .optional(),
+    security: z
+      .strictObject({
+        vendorPaymentPin: z
+          .preprocess(
+            (v) => (typeof v === 'string' ? v.trim() || null : v ?? null),
+            z.string().regex(/^\d{4,8}$/, 'Secret PIN must be 4 to 8 digits').nullable()
+          )
+          .optional(),
+      })
+      .optional(),
   })
   .refine((obj) => Object.keys(obj).length > 0, { message: 'Provide at least one setting to update' })
   .refine(

@@ -1,4 +1,14 @@
-import { adminApi } from './api/apiClient';
+import { API_BASE_URL, adminApi } from './api/apiClient';
+
+export const REFURBISHED_IMAGE_SLOTS = [
+  { key: 'front', label: 'Front Side', hint: 'Screen & front body', required: true },
+  { key: 'back', label: 'Back Side', hint: 'Rear panel & camera', required: true },
+  { key: 'extra', label: 'Other / Side View', hint: 'Optional extra photo', required: false },
+];
+
+export const REFURBISHED_IMAGE_ACCEPT = 'image/jpeg,image/png,image/webp,image/gif';
+export const REFURBISHED_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const getRefurbishedImageUrl = (image) => (image?.path ? `${API_BASE_URL}${image.path}` : null);
 
 export const REFURBISHED_STATUS_META = {
   qc_pending: { label: 'QC Pending', color: 'bg-amber-50 text-amber-700 border-amber-200' },
@@ -41,4 +51,12 @@ export const adminRefurbishedService = {
   create: (payload) => adminApi.post('/admin/refurbished', payload).then((d) => d.unit),
   update: (id, payload) => adminApi.patch(`/admin/refurbished/${id}`, payload).then((d) => d.unit),
   remove: (id) => adminApi.delete(`/admin/refurbished/${id}`),
+  uploadImage: (id, slot, file) =>
+    adminApi.upload(`/admin/refurbished/${encodeURIComponent(id)}/images/${slot}`, file).then((d) => d.unit),
+  removeImage: (id, slot) =>
+    adminApi.delete(`/admin/refurbished/${encodeURIComponent(id)}/images/${slot}`).then((d) => d.unit),
+  requestParts: (id, payload) =>
+    adminApi.post(`/admin/refurbished/${encodeURIComponent(id)}/parts/request`, payload),
+  receiveParts: (id, payload) =>
+    adminApi.post(`/admin/refurbished/${encodeURIComponent(id)}/parts/receive`, payload),
 };

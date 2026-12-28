@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Gift, Headphones, Save, Smartphone } from 'lucide-react';
+import { Eye, EyeOff, Gift, Headphones, Lock, Save, Smartphone } from 'lucide-react';
 import { adminOfferService } from '../../../services/adminOfferService';
 import { adminSettingsService } from '../../../services/adminSettingsService';
 import { AppStylesSettings } from '../components/AppStylesSettings';
+import { useAdminAuth } from '../context/AdminAuthContext';
 import { useToast } from '../context/ToastContext';
 
 // The two welcome steps; each gives one voucher, and not the same one as the other step
@@ -31,10 +32,19 @@ const StepBadge = ({ vouchers, choice }) => {
 };
 
 export const SettingsPage = () => {
+  const { admin } = useAdminAuth();
+  const isAdmin = admin?.role === 'admin';
   const { showSuccess, showError } = useToast();
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  // Vendor Payment Secret PIN (admin only)
+  const [hasPaymentPin, setHasPaymentPin] = useState(false);
+  const [paymentPin, setPaymentPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [savingPin, setSavingPin] = useState(false);
 
   // Store Info
   const [storeName, setStoreName] = useState('');
@@ -92,6 +102,7 @@ export const SettingsPage = () => {
         setRupeeValuePerPoint(s.loyalty?.rupeeValuePerPoint ?? 1.0);
         setMinRedeemPoints(s.loyalty?.minRedeemPoints ?? 0);
         setTheme(s.theme ?? null);
+        setHasPaymentPin(Boolean(s.security?.hasVendorPaymentPin));
         const v = s.offers?.welcomeVouchers;
         if (v) {
           setVouchers({
@@ -458,6 +469,141 @@ export const SettingsPage = () => {
       </form>
 
       <AppStylesSettings initialTheme={theme} />
+
+      {isAdmin && (
+        <div className="bg-white rounded-xl border border-stone-200/80 shadow-2xs p-5 sm:p-6 space-y-4 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-stone-100">
+            <div className="flex items-start gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 border border-amber-200 flex items-center justify-center shrink-0">
+                <Lock className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-xs font-semibold text-stone-800 uppercase tracking-wide">
+                  Vendor Payment Secret PIN
+                </h3>
+                <p className="text-xs text-stone-400 font-normal">
+                  Only administrators can set or change this PIN. It is required whenever updating a vendor&apos;s payment status.
+                </p>
+              </div>
+            </div>
+            <span
+              className={`inline-flex items-center px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold self-start sm:self-auto ${
+                hasPaymentPin
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-700 border-amber-200'
+              }`}
+            >
+              {hasPaymentPin ? 'PIN Set' : 'Not Set'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700 block" htmlFor="vendor-payment-pin">
+                {hasPaymentPin ? 'New Secret PIN (4–8 digits)' : 'Set Secret PIN (4–8 digits)'}
+              </label>
+              <div className="relative">
+                <input
+                  id="vendor-payment-pin"
+                  type={showPin ? 'text' : 'password'}
+                  inputMode="numeric"
+                  autoComplete="new-password"
+                  maxLength={8}
+                  value={paymentPin}
+                  onChange={(e) => setPaymentPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                  placeholder="Enter 4–8 digit PIN"
+                  className="w-full pl-3 pr-9 py-2 bg-white border border-stone-300 rounded-lg font-mono text-stone-900 focus:outline-hidden focus:border-brand-600 shadow-2xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPin((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-700 cursor-pointer"
+                  aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                >
+                  {showPin ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700 block" htmlFor="vendor-payment-pin-confirm">
+                Confirm Secret PIN
+              </label>
+              <input
+                id="vendor-payment-pin-confirm"
+                type={showPin ? 'text' : 'password'}
+                inputMode="numeric"
+                autoComplete="new-password"
+                maxLength={8}
+                value={confirmPin}
+                onChange={(e) => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+                placeholder="Re-enter PIN"
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-mono text-stone-900 focus:outline-hidden focus:border-brand-600 shadow-2xs"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={savingPin}
+              onClick={async () => {
+                if (!/^\d{4,8}$/.test(paymentPin)) {
+                  showError('Invalid PIN', 'Secret PIN must be 4 to 8 digits.');
+                  return;
+                }
+                if (paymentPin !== confirmPin) {
+                  showError('PIN Mismatch', 'Both PIN fields must match.');
+                  return;
+                }
+                setSavingPin(true);
+                try {
+                  const updated = await adminSettingsService.updateSettings({
+                    security: { vendorPaymentPin: paymentPin },
+                  });
+                  setHasPaymentPin(Boolean(updated.security?.hasVendorPaymentPin));
+                  setPaymentPin('');
+                  setConfirmPin('');
+                  showSuccess('PIN Updated', 'Vendor payment secret PIN saved.');
+                } catch (err) {
+                  showError('Error', err.message || 'Could not update secret PIN.');
+                } finally {
+                  setSavingPin(false);
+                }
+              }}
+              className="py-2 px-4 rounded-lg bg-stone-900 hover:bg-stone-800 text-white font-medium text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <Lock className="w-3.5 h-3.5" />
+              <span>{savingPin ? 'Saving PIN...' : hasPaymentPin ? 'Update PIN' : 'Save PIN'}</span>
+            </button>
+
+            {hasPaymentPin && (
+              <button
+                type="button"
+                disabled={savingPin}
+                onClick={async () => {
+                  if (!window.confirm('Remove the vendor payment secret PIN? Nobody will be able to update vendor payment status until a new PIN is set.')) return;
+                  setSavingPin(true);
+                  try {
+                    const updated = await adminSettingsService.updateSettings({
+                      security: { vendorPaymentPin: null },
+                    });
+                    setHasPaymentPin(Boolean(updated.security?.hasVendorPaymentPin));
+                    showSuccess('PIN Removed', 'Vendor payment secret PIN has been cleared.');
+                  } catch (err) {
+                    showError('Error', err.message || 'Could not remove secret PIN.');
+                  } finally {
+                    setSavingPin(false);
+                  }
+                }}
+                className="py-2 px-3 rounded-lg border border-rose-200 text-rose-700 hover:bg-rose-50 font-medium text-xs cursor-pointer disabled:opacity-50"
+              >
+                Remove PIN
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

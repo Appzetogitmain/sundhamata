@@ -1,15 +1,24 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, ChevronDown, ChevronUp, ClipboardCheck, IndianRupee, Plus, Receipt, Search, Smartphone, X } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, ClipboardCheck, ImagePlus, IndianRupee, Plus, Receipt, Search, Smartphone, Trash2, UserPlus, X } from 'lucide-react';
 import {
   adminRefurbishedService,
   GRADE_META,
+  REFURBISHED_IMAGE_ACCEPT,
+  REFURBISHED_IMAGE_MAX_BYTES,
+  REFURBISHED_IMAGE_SLOTS,
   REFURBISHED_STATUS_META,
   SOURCE_LABELS,
 } from '../../../services/adminRefurbishedService';
 import { formatDate, formatINR } from '../../../utils/formatters';
 import { useToast } from '../context/ToastContext';
 import { AccessoriesPicker } from '../components/AccessoriesPicker';
+import { customerService } from '../../../services/customerService';
+
+const capitalizeFirst = (value = '') =>
+  value.length > 0 ? value.charAt(0).toUpperCase() + value.slice(1) : value;
+
+const toTenDigits = (raw = '') => String(raw).replace(/\D/g, '').slice(-10);
 
 const TABS = [
   { id: 'in_stock', label: 'In Stock' },
@@ -44,12 +53,174 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [sellerResults, setSellerResults] = useState([]);
+  const [sellerOpen, setSellerOpen] = useState(false);
+  const [selectedSeller, setSelectedSeller] = useState(null);
+  const [createNewSeller, setCreateNewSeller] = useState(false);
+  const [creatingSeller, setCreatingSeller] = useState(false);
+  const [mobileMatch, setMobileMatch] = useState(null);
+  const [images, setImages] = useState({ front: null, back: null, extra: null });
+  const [previews, setPreviews] = useState({ front: null, back: null, extra: null });
+  const previewsRef = useRef(previews);
+  previewsRef.current = previews;
+
+  useEffect(() => () => {
+    Object.values(previewsRef.current).forEach((url) => {
+      if (url) URL.revokeObjectURL(url);
+    });
+  }, []);
+
+  const handleImagePick = (slot, file) => {
+    if (!file) return;
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowed.includes(file.type)) {
+      setError('Upload a JPG, PNG, WebP or GIF image.');
+      return;
+    }
+    if (file.size > REFURBISHED_IMAGE_MAX_BYTES) {
+      setError('Each image must be 5 MB or smaller.');
+      return;
+    }
+    setError('');
+    setPreviews((prev) => {
+      if (prev[slot]) URL.revokeObjectURL(prev[slot]);
+      return { ...prev, [slot]: URL.createObjectURL(file) };
+    });
+    setImages((prev) => ({ ...prev, [slot]: file }));
+  };
+
+  const handleImageRemove = (slot) => {
+    setPreviews((prev) => {
+      if (prev[slot]) URL.revokeObjectURL(prev[slot]);
+      return { ...prev, [slot]: null };
+    });
+    setImages((prev) => ({ ...prev, [slot]: null }));
+  };
+
+  useEffect(() => {
+    const digits = toTenDigits(form.sellerMobile);
+    if (!createNewSeller || selectedSeller || digits.length !== 10) {
+      setMobileMatch(null);
+      return undefined;
+    }
+    let active = true;
+    const timer = setTimeout(async () => {
+      try {
+        const results = await customerService.searchCustomers(digits);
+        if (!active) return;
+        const exact = (results ?? []).find((c) => toTenDigits(c.mobile || c.phone) === digits) || null;
+        setMobileMatch(exact);
+      } catch {
+        if (active) setMobileMatch(null);
+      }
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [form.sellerMobile, createNewSeller, selectedSeller]);
+
+  useEffect(() => {
+    const q = form.sellerName.trim();
+    if (!sellerOpen || selectedSeller || q.length < 2) {
+      setSellerResults([]);
+      return undefined;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const results = await customerService.searchCustomers(q);
+        setSellerResults(results ?? []);
+      } catch {
+        setSellerResults([]);
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [form.sellerName, sellerOpen, selectedSeller]);
+
+  const handleCreateSellerNow = async () => {
+    const name = capitalizeFirst(form.sellerName.trim());
+    const digits = toTenDigits(form.sellerMobile);
+    if (!name) {
+      setError('Enter a seller name to create customer');
+      return;
+    }
+    if (digits.length !== 10) {
+      setError('Enter a valid 10-digit Seller Mobile to create customer');
+      return;
+    }
+    if (mobileMatch) {
+      setError(`This mobile number is already registered to ${mobileMatch.name}. Click "Use existing" to link them.`);
+      return;
+    }
+    setError('');
+    setCreatingSeller(true);
+    try {
+      const matches = await customerService.searchCustomers(digits);
+      const exact = (matches ?? []).find((c) => toTenDigits(c.mobile || c.phone) === digits);
+      if (exact) {
+        setMobileMatch(exact);
+        setError(`This mobile number is already registered to ${exact.name}. Click "Use existing" to link them.`);
+        return;
+      }
+      const created = await customerService.createCustomer({
+        name,
+        mobile: `+91${digits}`,
+        interest: 'Mobile',
+      });
+      setForm((f) => ({
+        ...f,
+        sellerName: created.name,
+        sellerMobile: toTenDigits(created.mobile || created.phone),
+      }));
+      setSelectedSeller(created);
+      setCreateNewSeller(false);
+      setSellerOpen(false);
+      showSuccess('Customer Added', `${created.name} saved to customers.`);
+    } catch (err) {
+      setError(err.message || 'Could not create customer');
+    } finally {
+      setCreatingSeller(false);
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!images.front || !images.back) {
+      const missing = [
+        !images.front ? 'Front Side' : null,
+        !images.back ? 'Back Side' : null,
+      ].filter(Boolean);
+      setError(`Please upload the required phone photo(s): ${missing.join(' and ')}.`);
+      return;
+    }
     setSaving(true);
     try {
+      let finalSellerName = form.sellerName.trim();
+      let finalSellerMobile = form.sellerMobile.trim();
+
+      // If the admin clicked "Add customer" in Seller Name and hasn't pressed Create yet,
+      // create the customer automatically before saving the refurbished unit.
+      if (createNewSeller && !selectedSeller && finalSellerName) {
+        const digits = toTenDigits(finalSellerMobile);
+        if (digits.length !== 10) {
+          throw new Error('Enter a valid 10-digit Seller Mobile to create the new customer');
+        }
+        const matches = await customerService.searchCustomers(digits);
+        const exact = (matches ?? []).find((c) => toTenDigits(c.mobile || c.phone) === digits);
+        if (exact) {
+          setMobileMatch(exact);
+          throw new Error(`Mobile number +91${digits} is already registered to ${exact.name}. Use a unique number or link the existing customer.`);
+        }
+        const createdCustomer = await customerService.createCustomer({
+          name: capitalizeFirst(finalSellerName),
+          mobile: `+91${digits}`,
+          interest: 'Mobile',
+        });
+        finalSellerName = createdCustomer.name;
+        finalSellerMobile = toTenDigits(createdCustomer.mobile || createdCustomer.phone);
+      }
+
       const payload = {
         brand: form.brand.trim(),
         model: form.model.trim(),
@@ -66,8 +237,8 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
           .filter(Boolean),
         source: {
           type: form.sourceType,
-          ...(form.sellerName.trim() ? { sellerName: form.sellerName.trim() } : {}),
-          ...(form.sellerMobile.trim() ? { sellerMobile: form.sellerMobile.trim() } : {}),
+          ...(finalSellerName ? { sellerName: finalSellerName } : {}),
+          ...(finalSellerMobile ? { sellerMobile: finalSellerMobile } : {}),
         },
         pricing: {
           buyInPrice: Number(form.buyInPrice) || 0,
@@ -77,7 +248,18 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
         ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
       };
       const created = await adminRefurbishedService.create(payload);
-      showSuccess('Unit Added', `${created.unitCode} added to Refurbished Phones.`);
+      const toUpload = REFURBISHED_IMAGE_SLOTS.filter((slot) => Boolean(images[slot.key]));
+      const results = await Promise.allSettled(
+        toUpload.map((slot) => adminRefurbishedService.uploadImage(created.id, slot.key, images[slot.key]))
+      );
+      const failed = results
+        .map((r, idx) => (r.status === 'rejected' ? toUpload[idx].label : null))
+        .filter(Boolean);
+      if (failed.length > 0) {
+        showError('Photo Upload Issue', `${created.unitCode} was added, but could not upload: ${failed.join(', ')}. You can upload them on the details page.`);
+      } else {
+        showSuccess('Unit Added', `${created.unitCode} added to Refurbished Phones.`);
+      }
       onCreated(created);
     } catch (err) {
       const msg = err.message || 'Could not add refurbished phone';
@@ -164,13 +346,124 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
                 ))}
               </select>
             </div>
-            <div className="space-y-1">
-              <label className="font-medium text-stone-700">Seller Name</label>
-              <input value={form.sellerName} onChange={(e) => setForm((f) => ({ ...f, sellerName: e.target.value }))} placeholder="Customer / Dealer" className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600" />
+            <div className="space-y-1 relative">
+              <label className="font-medium text-stone-700 flex items-center justify-between">
+                <span>Seller Name</span>
+                {selectedSeller && (
+                  <span className="text-[10px] font-semibold text-emerald-700">Linked</span>
+                )}
+                {createNewSeller && !selectedSeller && (
+                  <span className="text-[10px] font-semibold text-brand-700">New customer</span>
+                )}
+              </label>
+              <input
+                value={form.sellerName}
+                onFocus={() => setSellerOpen(true)}
+                onBlur={() => setTimeout(() => setSellerOpen(false), 150)}
+                onChange={(e) => {
+                  const val = createNewSeller ? capitalizeFirst(e.target.value) : e.target.value;
+                  setSelectedSeller(null);
+                  setSellerOpen(true);
+                  setForm((f) => ({ ...f, sellerName: val }));
+                }}
+                placeholder="Search customer / Dealer"
+                autoComplete="off"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+              {sellerOpen && !selectedSeller && form.sellerName.trim().length >= 2 && (
+                <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto divide-y divide-stone-100">
+                  {sellerResults.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setSelectedSeller(c);
+                        setCreateNewSeller(false);
+                        setSellerOpen(false);
+                        setForm((f) => ({
+                          ...f,
+                          sellerName: c.name,
+                          sellerMobile: toTenDigits(c.mobile || c.phone),
+                        }));
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span className="font-medium text-stone-900 truncate">{c.name}</span>
+                      <span className="text-[10.5px] text-stone-500 shrink-0 tabular-nums">
+                        {c.phone || c.mobile}
+                      </span>
+                    </button>
+                  ))}
+                  {!sellerResults.some(
+                    (c) => (c.name || '').trim().toLowerCase() === form.sellerName.trim().toLowerCase()
+                  ) && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setCreateNewSeller(true);
+                        setSellerOpen(false);
+                        setForm((f) => ({ ...f, sellerName: capitalizeFirst(f.sellerName.trim()) }));
+                      }}
+                      className="w-full text-left px-3 py-2 hover:bg-brand-50/70 flex items-center gap-2 cursor-pointer"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 text-brand-700 shrink-0" />
+                      <span className="text-stone-900 font-medium truncate">
+                        Add customer &ldquo;{capitalizeFirst(form.sellerName.trim())}&rdquo;
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
             <div className="space-y-1">
-              <label className="font-medium text-stone-700">Seller Mobile</label>
-              <input value={form.sellerMobile} onChange={(e) => setForm((f) => ({ ...f, sellerMobile: e.target.value }))} placeholder="9876543210" className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600" />
+              <label className="font-medium text-stone-700 flex items-center justify-between">
+                <span>Seller Mobile{createNewSeller && !selectedSeller ? ' *' : ''}</span>
+                {createNewSeller && !selectedSeller && (
+                  <button
+                    type="button"
+                    disabled={creatingSeller}
+                    onClick={handleCreateSellerNow}
+                    className="text-[10.5px] font-semibold text-brand-700 hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    {creatingSeller ? 'Creating...' : 'Save Customer'}
+                  </button>
+                )}
+              </label>
+              <input
+                value={form.sellerMobile}
+                onChange={(e) => {
+                  setMobileMatch(null);
+                  setForm((f) => ({ ...f, sellerMobile: e.target.value }));
+                }}
+                placeholder="9876543210"
+                className={`w-full px-3 py-2 border rounded-lg focus:outline-hidden ${
+                  mobileMatch ? 'border-amber-400 focus:border-amber-500' : 'border-stone-300 focus:border-brand-600'
+                }`}
+              />
+              {createNewSeller && !selectedSeller && mobileMatch && (
+                <p className="text-[10.5px] text-amber-700 flex items-center justify-between gap-2">
+                  <span>Registered to {mobileMatch.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSeller(mobileMatch);
+                      setCreateNewSeller(false);
+                      setMobileMatch(null);
+                      setError('');
+                      setForm((f) => ({
+                        ...f,
+                        sellerName: mobileMatch.name,
+                        sellerMobile: toTenDigits(mobileMatch.mobile || mobileMatch.phone),
+                      }));
+                    }}
+                    className="font-semibold text-brand-700 hover:underline shrink-0 cursor-pointer"
+                  >
+                    Use existing
+                  </button>
+                </p>
+              )}
             </div>
           </div>
 
@@ -195,6 +488,84 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
               value={form.accessories}
               onChange={(val) => setForm((f) => ({ ...f, accessories: val }))}
             />
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-stone-100">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <label className="font-medium text-stone-700">Phone Photos *</label>
+                <p className="text-[11px] text-stone-500">Front & Back are mandatory. Third photo is optional (JPG, PNG, WebP, GIF · max 5 MB each).</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {REFURBISHED_IMAGE_SLOTS.map((slot) => {
+                const preview = previews[slot.key];
+                const inputId = `refurb-upload-${slot.key}`;
+                return (
+                  <div
+                    key={slot.key}
+                    className={`rounded-xl border border-dashed p-2.5 flex flex-col gap-2 transition-colors ${
+                      preview
+                        ? 'border-emerald-300 bg-emerald-50/30'
+                        : slot.required
+                        ? 'border-stone-300 bg-stone-50/60 hover:border-brand-500'
+                        : 'border-stone-200 bg-stone-50/40 hover:border-stone-400'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-medium text-stone-800 truncate">
+                        {slot.label}
+                        {slot.required ? (
+                          <span className="text-rose-600 ml-0.5">*</span>
+                        ) : (
+                          <span className="text-stone-400 font-normal ml-1">(Optional)</span>
+                        )}
+                      </span>
+                      {preview && (
+                        <button
+                          type="button"
+                          onClick={() => handleImageRemove(slot.key)}
+                          className="p-1 rounded-md text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title={`Remove ${slot.label} photo`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <input
+                      id={inputId}
+                      type="file"
+                      accept={REFURBISHED_IMAGE_ACCEPT}
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        handleImagePick(slot.key, file);
+                      }}
+                    />
+
+                    {preview ? (
+                      <label htmlFor={inputId} className="relative group block h-28 rounded-lg overflow-hidden border border-stone-200 bg-white cursor-pointer">
+                        <img src={preview} alt={slot.label} className="w-full h-full object-cover" />
+                        <div className="absolute inset-0 bg-stone-900/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                          <span className="px-2 py-1 rounded-md bg-white text-stone-900 text-[10.5px] font-semibold">Replace</span>
+                        </div>
+                      </label>
+                    ) : (
+                      <label
+                        htmlFor={inputId}
+                        className="h-28 rounded-lg border border-stone-200 bg-white flex flex-col items-center justify-center gap-1 text-center px-2 cursor-pointer hover:bg-stone-50"
+                      >
+                        <ImagePlus className="w-5 h-5 text-stone-400" />
+                        <span className="text-[11px] font-medium text-stone-700">Click to upload</span>
+                        <span className="text-[10px] text-stone-400 leading-tight">{slot.hint}</span>
+                      </label>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
 
           {error && (

@@ -29,4 +29,8 @@ export const adminRepairService = {
   updateStatus: (id, status, note) =>
     adminApi.patch(`/admin/repairs/${id}/status`, { status, note: note || undefined }).then((d) => d.repair),
   remove: (id) => adminApi.delete(`/admin/repairs/${id}`),
+  requestParts: (id, payload) =>
+    adminApi.post(`/admin/repairs/${encodeURIComponent(id)}/parts/request`, payload),
+  receiveParts: (id, payload) =>
+    adminApi.post(`/admin/repairs/${encodeURIComponent(id)}/parts/receive`, payload),
 };
