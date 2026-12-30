@@ -11,7 +11,17 @@ import {
   Save,
   Trash2,
 } from 'lucide-react';
-import { adminRepairService, REPAIR_FLOW, REPAIR_STATUS_META } from '../../../services/adminRepairService';
+import {
+  ADVANCE_PAYMENT_MODE_LABELS,
+  DATA_BACKUP_LABELS,
+  REPAIR_DEVICE_LABELS,
+  REPAIR_FLOW,
+  REPAIR_STATUS_META,
+  REPAIR_SUBMITTED_BY_LABELS,
+  REPAIR_TYPE_LABELS,
+  adminRepairService,
+} from '../../../services/adminRepairService';
+import { RepairSlipModal } from '../components/RepairSlipModal';
 import { adminProductService } from '../../../services/adminProductService';
 import { adminStaffService } from '../../../services/adminStaffService';
 import { formatDate, formatINR } from '../../../utils/formatters';
@@ -54,11 +64,23 @@ export const RepairDetailPage = () => {
   const [editingDevice, setEditingDevice] = useState(false);
   const [savingDevice, setSavingDevice] = useState(false);
   const [viewingPattern, setViewingPattern] = useState(false);
+  const [showSlip, setShowSlip] = useState(false);
   const [deviceForm, setDeviceForm] = useState({
+    queueNumber: '',
+    branch: '',
+    alternateMobile: '',
+    contactEmail: '',
+    submittedBy: 'customer',
+    idReference: '',
+    repairType: 'repair',
+    dataBackup: '',
+    type: 'mobile',
     brand: '',
     model: '',
     imei: '',
+    serialNumber: '',
     color: '',
+    purchaseDate: '',
     condition: '',
     accessories: '',
     passcodeNote: '',
@@ -75,6 +97,7 @@ export const RepairDetailPage = () => {
   const [parts, setParts] = useState([]);
   const [labourCharge, setLabourCharge] = useState('0');
   const [advancePaid, setAdvancePaid] = useState('0');
+  const [advancePaymentMode, setAdvancePaymentMode] = useState('');
   const [notes, setNotes] = useState('');
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [receivingRequest, setReceivingRequest] = useState(null);
@@ -88,6 +111,7 @@ export const RepairDetailPage = () => {
     setParts(data.parts ?? []);
     setLabourCharge(String(data.totals?.labourCharge ?? 0));
     setAdvancePaid(String(data.totals?.advancePaid ?? 0));
+    setAdvancePaymentMode(data.advancePaymentMode ?? '');
     setNotes(data.notes ?? '');
     const hasSavedDetails = Boolean(
       data.assignedTechnician ||
@@ -96,14 +120,26 @@ export const RepairDetailPage = () => {
         (data.parts && data.parts.length > 0) ||
         (data.totals?.labourCharge ?? 0) > 0 ||
         (data.totals?.advancePaid ?? 0) > 0 ||
+        data.advancePaymentMode ||
         data.notes
     );
     setEditingDetails(!hasSavedDetails);
     setDeviceForm({
+      queueNumber: data.queueNumber ?? '',
+      branch: data.branch ?? '',
+      alternateMobile: data.alternateMobile ?? '',
+      contactEmail: data.contactEmail ?? data.customer?.email ?? '',
+      submittedBy: data.submittedBy ?? 'customer',
+      idReference: data.idReference ?? '',
+      repairType: data.repairType ?? 'repair',
+      dataBackup: data.dataBackup ?? '',
+      type: data.device?.type ?? 'mobile',
       brand: data.device?.brand ?? '',
       model: data.device?.model ?? '',
       imei: data.device?.imei ?? '',
+      serialNumber: data.device?.serialNumber ?? '',
       color: data.device?.color ?? '',
+      purchaseDate: data.device?.purchaseDate ? String(data.device.purchaseDate).slice(0, 10) : '',
       condition: data.device?.condition ?? '',
       accessories: (data.device?.accessories ?? []).join(', '),
       passcodeNote: data.device?.passcodeNote ?? '',
@@ -152,6 +188,7 @@ export const RepairDetailPage = () => {
         parts: cleanedParts,
         labourCharge: Number(labourCharge) || 0,
         advancePaid: Number(advancePaid) || 0,
+        advancePaymentMode: advancePaymentMode || null,
         notes: notes.trim() || null,
       });
 
@@ -185,11 +222,22 @@ export const RepairDetailPage = () => {
     setSavingDevice(true);
     try {
       const updated = await adminRepairService.update(id, {
+        queueNumber: deviceForm.queueNumber.trim() || null,
+        branch: deviceForm.branch.trim() || null,
+        alternateMobile: deviceForm.alternateMobile.trim() || null,
+        contactEmail: deviceForm.contactEmail.trim() || null,
+        submittedBy: deviceForm.submittedBy || 'customer',
+        idReference: deviceForm.idReference.trim() || null,
+        repairType: deviceForm.repairType || 'repair',
+        dataBackup: deviceForm.dataBackup || null,
         device: {
+          type: deviceForm.type || 'mobile',
           brand: deviceForm.brand.trim(),
           model: deviceForm.model.trim(),
           imei: deviceForm.imei.trim() || null,
+          serialNumber: deviceForm.serialNumber.trim() || null,
           color: deviceForm.color.trim() || null,
+          purchaseDate: deviceForm.purchaseDate || null,
           condition: deviceForm.condition.trim() || null,
           passcodeNote: deviceForm.passcodeNote.trim() || null,
           accessories: deviceForm.accessories
@@ -240,7 +288,11 @@ export const RepairDetailPage = () => {
   const currentIdx = REPAIR_FLOW.indexOf(job.status);
   const partsTotal = parts.reduce((sum, p) => sum + (Number(p.qty) || 0) * (Number(p.rate) || 0), 0);
   const grandTotal = partsTotal + (Number(labourCharge) || 0);
-  const balanceDue = Math.max(0, grandTotal - (Number(advancePaid) || 0));
+  const numericAdvance = Number(advancePaid) || 0;
+  const balanceDue = Math.max(0, grandTotal - numericAdvance);
+  const parsedEstimate = estimateAmount !== '' && estimateAmount != null ? Number(estimateAmount) : null;
+  const estimatedBalance =
+    grandTotal === 0 && parsedEstimate != null ? Math.max(0, parsedEstimate - numericAdvance) : null;
   const statusMeta = REPAIR_STATUS_META[job.status] ?? REPAIR_STATUS_META.received;
   const savedPendingVendorParts = (job.parts ?? []).filter(
     (p) => p.id && p.source === 'vendor' && p.status === 'pending'
@@ -298,7 +350,16 @@ export const RepairDetailPage = () => {
               )}
             </div>
             <p className="text-xs text-stone-500 mt-0.5">
-              {job.customer?.name} · {job.customer?.mobile} · Created {formatDate(job.createdAt)}
+              {job.customer?.name} · {job.customer?.mobile} · Received{' '}
+              {new Date(job.createdAt).toLocaleString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                hour12: true,
+              })}
+              {job.queueNumber ? ` · Queue ${job.queueNumber}` : ''}
             </p>
           </div>
         </div>
@@ -306,7 +367,7 @@ export const RepairDetailPage = () => {
         <div className="flex flex-wrap items-center gap-2 print:hidden">
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => setShowSlip(true)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-stone-300 bg-white text-xs font-medium text-stone-700 hover:bg-stone-50 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -420,7 +481,86 @@ export const RepairDetailPage = () => {
 
             {editingDevice ? (
               <div className="space-y-3">
-                <div className="grid sm:grid-cols-2 gap-3">
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Queue No.</label>
+                    <input
+                      value={deviceForm.queueNumber}
+                      maxLength={30}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, queueNumber: e.target.value }))}
+                      placeholder="e.g. Q-12"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Branch / Outlet</label>
+                    <input
+                      value={deviceForm.branch}
+                      maxLength={80}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, branch: e.target.value }))}
+                      placeholder="Defaults to store name"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Repair Submitted By</label>
+                    <select
+                      value={deviceForm.submittedBy}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, submittedBy: e.target.value }))}
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+                    >
+                      {Object.entries(REPAIR_SUBMITTED_BY_LABELS).map(([val, lbl]) => (
+                        <option key={val} value={val}>{lbl}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Alternate No.</label>
+                    <input
+                      type="tel"
+                      value={deviceForm.alternateMobile}
+                      maxLength={20}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, alternateMobile: e.target.value }))}
+                      placeholder="Optional phone"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg tabular-nums focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Email (optional)</label>
+                    <input
+                      type="email"
+                      value={deviceForm.contactEmail}
+                      maxLength={254}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, contactEmail: e.target.value }))}
+                      placeholder="name@example.com"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">ID / Reference</label>
+                    <input
+                      value={deviceForm.idReference}
+                      maxLength={80}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, idReference: e.target.value }))}
+                      placeholder="Optional ID / ref"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2 border-t border-stone-100">
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Device Type</label>
+                    <select
+                      value={deviceForm.type}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, type: e.target.value }))}
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+                    >
+                      {Object.entries(REPAIR_DEVICE_LABELS).map(([val, lbl]) => (
+                        <option key={val} value={val}>{lbl}</option>
+                      ))}
+                    </select>
+                  </div>
                   <div className="space-y-1">
                     <label className="font-medium text-stone-700">Brand *</label>
                     <input
@@ -448,6 +588,16 @@ export const RepairDetailPage = () => {
                     />
                   </div>
                   <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Serial No.</label>
+                    <input
+                      value={deviceForm.serialNumber}
+                      maxLength={30}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, serialNumber: e.target.value }))}
+                      placeholder="e.g. SN12345XYZ"
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg uppercase focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
                     <label className="font-medium text-stone-700">Color</label>
                     <input
                       value={deviceForm.color}
@@ -456,6 +606,42 @@ export const RepairDetailPage = () => {
                       className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
                     />
                   </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Purchase Date</label>
+                    <input
+                      type="date"
+                      value={deviceForm.purchaseDate}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, purchaseDate: e.target.value }))}
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Repair Type</label>
+                    <select
+                      value={deviceForm.repairType}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, repairType: e.target.value }))}
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+                    >
+                      {Object.entries(REPAIR_TYPE_LABELS).map(([val, lbl]) => (
+                        <option key={val} value={val}>{lbl}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Data Backup</label>
+                    <select
+                      value={deviceForm.dataBackup}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, dataBackup: e.target.value }))}
+                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+                    >
+                      <option value="">Not specified</option>
+                      {Object.entries(DATA_BACKUP_LABELS).map(([val, lbl]) => (
+                        <option key={val} value={val}>{lbl}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="grid sm:grid-cols-2 gap-3">
                   <div className="space-y-1">
                     <label className="font-medium text-stone-700">Condition</label>
                     <input
@@ -478,7 +664,7 @@ export const RepairDetailPage = () => {
                   onChange={(val) => setDeviceForm((f) => ({ ...f, accessories: val }))}
                 />
                 <div className="space-y-1">
-                  <label className="font-medium text-stone-700">Problem *</label>
+                  <label className="font-medium text-stone-700">Fault / Problem *</label>
                   <ProblemAutocomplete
                     required
                     compact
@@ -488,7 +674,7 @@ export const RepairDetailPage = () => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <label className="font-medium text-stone-700">Details</label>
+                  <label className="font-medium text-stone-700">Problem Details</label>
                   <textarea
                     rows={2}
                     value={deviceForm.details}
@@ -499,12 +685,26 @@ export const RepairDetailPage = () => {
               </div>
             ) : (
               <>
-                <div className="grid sm:grid-cols-2 gap-3">
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  <div><span className="text-stone-500">Queue No.:</span> <span className="font-medium text-stone-900">{job.queueNumber || '—'}</span></div>
+                  <div><span className="text-stone-500">Branch / Outlet:</span> <span className="font-medium text-stone-900">{job.branch || '—'}</span></div>
+                  <div><span className="text-stone-500">Submitted By:</span> <span className="font-medium text-stone-900">{REPAIR_SUBMITTED_BY_LABELS[job.submittedBy] ?? 'Customer'}</span></div>
+                  <div><span className="text-stone-500">Alternate No.:</span> <span className="font-medium text-stone-900 tabular-nums">{job.alternateMobile || '—'}</span></div>
+                  <div><span className="text-stone-500">Email:</span> <span className="font-medium text-stone-900 break-all">{job.contactEmail || job.customer?.email || '—'}</span></div>
+                  <div><span className="text-stone-500">ID / Reference:</span> <span className="font-medium text-stone-900">{job.idReference || '—'}</span></div>
+                </div>
+                <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-2 border-t border-stone-100">
+                  <div><span className="text-stone-500">Type:</span> <span className="font-medium text-stone-900">{REPAIR_DEVICE_LABELS[job.device.type] ?? job.device.type}</span></div>
                   <div><span className="text-stone-500">Device:</span> <span className="font-medium text-stone-900">{job.device.brand}{job.device.model && job.device.model !== '—' ? ` ${job.device.model}` : ''}</span></div>
-                  <div><span className="text-stone-500">IMEI:</span> <span className="font-medium text-stone-900">{job.device.imei || '—'}</span></div>
                   <div><span className="text-stone-500">Color:</span> <span className="font-medium text-stone-900">{job.device.color || '—'}</span></div>
+                  <div><span className="text-stone-500">IMEI:</span> <span className="font-medium text-stone-900 font-mono text-[11px]">{job.device.imei || '—'}</span></div>
+                  <div><span className="text-stone-500">Serial No.:</span> <span className="font-medium text-stone-900 font-mono text-[11px]">{job.device.serialNumber || '—'}</span></div>
+                  <div><span className="text-stone-500">Purchase Date:</span> <span className="font-medium text-stone-900">{job.device.purchaseDate ? formatDate(job.device.purchaseDate) : '—'}</span></div>
+                  <div><span className="text-stone-500">Repair Type:</span> <span className="font-medium text-stone-900">{REPAIR_TYPE_LABELS[job.repairType] ?? 'Repair'}</span></div>
+                  <div><span className="text-stone-500">Data Backup:</span> <span className="font-medium text-stone-900">{job.dataBackup ? (DATA_BACKUP_LABELS[job.dataBackup] ?? job.dataBackup) : '—'}</span></div>
+                  <div><span className="text-stone-500">Received By:</span> <span className="font-medium text-stone-900">{job.receivedBy || '—'}</span></div>
                   <div><span className="text-stone-500">Condition:</span> <span className="font-medium text-stone-900">{job.device.condition || '—'}</span></div>
-                  <div><span className="text-stone-500">Accessories:</span> <span className="font-medium text-stone-900">{job.device.accessories?.length ? job.device.accessories.join(', ') : 'None'}</span></div>
+                  <div className="sm:col-span-2"><span className="text-stone-500">Accessories:</span> <span className="font-medium text-stone-900">{job.device.accessories?.length ? job.device.accessories.join(', ') : 'None'}</span></div>
                   <div className="print:hidden flex items-center gap-2">
                     <span className="text-stone-500">Unlock:</span>
                     {(() => {
@@ -531,7 +731,7 @@ export const RepairDetailPage = () => {
                   </div>
                 </div>
                 <div className="pt-2 border-t border-stone-100">
-                  <p className="text-stone-500">Problem:</p>
+                  <p className="text-stone-500">Fault / Problem Described by Customer:</p>
                   <p className="font-medium text-stone-900 mt-0.5">{job.issue.problem}</p>
                   {job.issue.details && <p className="text-stone-600 mt-1">{job.issue.details}</p>}
                 </div>
@@ -698,7 +898,7 @@ export const RepairDetailPage = () => {
                   )}
                 </div>
 
-                <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-stone-100">
+                <div className="grid sm:grid-cols-3 gap-3 pt-2 border-t border-stone-100">
                   <div>
                     <span className="text-stone-500 block">Service Charge</span>
                     <span className="font-semibold text-stone-900 tabular-nums">{formatINR(job.totals?.labourCharge ?? 0)}</span>
@@ -706,6 +906,12 @@ export const RepairDetailPage = () => {
                   <div>
                     <span className="text-stone-500 block">Advance Paid</span>
                     <span className="font-semibold text-emerald-700 tabular-nums">{formatINR(job.totals?.advancePaid ?? 0)}</span>
+                  </div>
+                  <div>
+                    <span className="text-stone-500 block">Payment Mode</span>
+                    <span className="font-semibold text-stone-900">
+                      {job.advancePaymentMode ? (ADVANCE_PAYMENT_MODE_LABELS[job.advancePaymentMode] ?? job.advancePaymentMode) : '—'}
+                    </span>
                   </div>
                 </div>
 
@@ -923,7 +1129,7 @@ export const RepairDetailPage = () => {
               )}
             </div>
 
-            <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-stone-100">
+            <div className="grid sm:grid-cols-3 gap-3 pt-2 border-t border-stone-100">
               <div className="space-y-1">
                 <label className="font-medium text-stone-700">Service Charge (₹)</label>
                 <input
@@ -943,6 +1149,19 @@ export const RepairDetailPage = () => {
                   onChange={(e) => setAdvancePaid(e.target.value)}
                   className="w-full px-3 py-2 border border-stone-300 rounded-lg"
                 />
+              </div>
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Payment Mode</label>
+                <select
+                  value={advancePaymentMode}
+                  onChange={(e) => setAdvancePaymentMode(e.target.value)}
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+                >
+                  <option value="">Not specified</option>
+                  {Object.entries(ADVANCE_PAYMENT_MODE_LABELS).map(([val, lbl]) => (
+                    <option key={val} value={val}>{lbl}</option>
+                  ))}
+                </select>
               </div>
             </div>
 
@@ -969,9 +1188,10 @@ export const RepairDetailPage = () => {
             <div className="flex justify-between pt-2 border-t border-stone-100 text-sm font-semibold text-stone-900">
               <span>Total</span><span className="tabular-nums">{formatINR(grandTotal)}</span>
             </div>
-            <div className="flex justify-between text-emerald-700"><span>Advance Paid</span><span className="tabular-nums">- {formatINR(Number(advancePaid) || 0)}</span></div>
+            <div className="flex justify-between text-emerald-700"><span>Advance Paid</span><span className="tabular-nums">- {formatINR(numericAdvance)}</span></div>
             <div className="flex justify-between pt-2 border-t border-stone-100 font-semibold text-stone-900">
-              <span>Balance Due</span><span className="tabular-nums">{formatINR(balanceDue)}</span>
+              <span>{estimatedBalance != null ? 'Est. Balance' : 'Balance Due'}</span>
+              <span className="tabular-nums">{formatINR(estimatedBalance != null ? estimatedBalance : balanceDue)}</span>
             </div>
           </div>
 
@@ -989,6 +1209,14 @@ export const RepairDetailPage = () => {
           </div>
         </div>
       </div>
+
+      {showSlip && (
+        <RepairSlipModal
+          isOpen={showSlip}
+          job={job}
+          onClose={() => setShowSlip(false)}
+        />
+      )}
 
       {viewingPattern && (
         <PatternLockModal

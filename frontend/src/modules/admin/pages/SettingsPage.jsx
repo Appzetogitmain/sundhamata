@@ -49,13 +49,18 @@ export const SettingsPage = () => {
   // Store Info
   const [storeName, setStoreName] = useState('');
   const [tagline, setTagline] = useState('');
+  const [legalName, setLegalName] = useState('');
+  const [tradeName, setTradeName] = useState('');
   const [gstin, setGstin] = useState('');
+  const [cin, setCin] = useState('');
+  const [pan, setPan] = useState('');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
   const [stateName, setStateName] = useState('');
   const [pincode, setPincode] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
+  const [workingHours, setWorkingHours] = useState('');
 
   // Loyalty Settings
   const [pointsPerHundred, setPointsPerHundred] = useState(1);
@@ -90,13 +95,18 @@ export const SettingsPage = () => {
         setOffers(offerList);
         setStoreName(s.storeName || 'Sundhamata Mobile');
         setTagline(s.tagline || 'Smart Phones Smart People');
+        setLegalName(s.legalName || '');
+        setTradeName(s.tradeName || '');
         setGstin(s.gstin || '08AABCS1429P1Z5');
+        setCin(s.cin || '');
+        setPan(s.pan || '');
         setAddress(s.address || '');
         setCity(s.city || '');
         setStateName(s.state || '');
         setPincode(s.pincode || '');
         setPhone(s.phone || '+91 98290 12345');
         setEmail(s.email || 'care@sundhamatamobile.com');
+        setWorkingHours(s.workingHours || '');
 
         setPointsPerHundred(s.loyalty?.pointsPerHundred ?? 1);
         setRupeeValuePerPoint(s.loyalty?.rupeeValuePerPoint ?? 1.0);
@@ -128,13 +138,18 @@ export const SettingsPage = () => {
       await adminSettingsService.updateSettings({
         storeName,
         tagline,
+        legalName,
+        tradeName,
         gstin,
+        cin,
+        pan,
         address,
         city,
         state: stateName,
         pincode,
         phone,
         email,
+        workingHours,
         loyalty: {
           pointsPerHundred: Number(pointsPerHundred),
           rupeeValuePerPoint: Number(rupeeValuePerPoint),
@@ -222,6 +237,28 @@ export const SettingsPage = () => {
               />
             </div>
 
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700 block">Legal Name</label>
+              <input
+                type="text"
+                value={legalName}
+                onChange={(e) => setLegalName(e.target.value)}
+                placeholder="e.g. Sundhamata Mobile Pvt. Ltd."
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-stone-900 font-normal focus:outline-hidden focus:border-brand-600 shadow-2xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700 block">Trade Name</label>
+              <input
+                type="text"
+                value={tradeName}
+                onChange={(e) => setTradeName(e.target.value)}
+                placeholder="e.g. Sundhamata Mobile"
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-stone-900 font-normal focus:outline-hidden focus:border-brand-600 shadow-2xs"
+              />
+            </div>
+
             <div className="space-y-1 sm:col-span-2">
               <label className="font-medium text-stone-700 block">Store Address (street / area)</label>
               <input
@@ -276,11 +313,58 @@ export const SettingsPage = () => {
             </div>
 
             <div className="space-y-1">
+              <label className="font-medium text-stone-700 block">Store Email</label>
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="care@sundhamatamobile.com"
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-stone-900 font-normal focus:outline-hidden focus:border-brand-600 shadow-2xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700 block">Business Hours</label>
+              <input
+                type="text"
+                value={workingHours}
+                maxLength={80}
+                onChange={(e) => setWorkingHours(e.target.value)}
+                placeholder="e.g. 10:00 AM – 9:00 PM (Mon–Sun)"
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-stone-900 font-normal focus:outline-hidden focus:border-brand-600 shadow-2xs"
+              />
+            </div>
+
+            <div className="space-y-1">
               <label className="font-medium text-stone-700 block">GSTIN / Tax ID</label>
               <input
                 type="text"
                 value={gstin}
                 onChange={(e) => setGstin(e.target.value)}
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-mono text-xs uppercase text-stone-900 focus:outline-hidden focus:border-brand-600 shadow-2xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700 block">CIN No</label>
+              <input
+                type="text"
+                value={cin}
+                onChange={(e) => setCin(e.target.value)}
+                maxLength={21}
+                placeholder="e.g. U51909GJ2024PTC123456"
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-mono text-xs uppercase text-stone-900 focus:outline-hidden focus:border-brand-600 shadow-2xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700 block">PAN No</label>
+              <input
+                type="text"
+                value={pan}
+                onChange={(e) => setPan(e.target.value)}
+                maxLength={10}
+                placeholder="e.g. AABCS1429P"
                 className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-mono text-xs uppercase text-stone-900 focus:outline-hidden focus:border-brand-600 shadow-2xs"
               />
             </div>

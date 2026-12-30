@@ -31,6 +31,10 @@ export const parseRepairCode = (text) => {
 
 export const PART_SOURCES = Object.freeze(['self', 'vendor']);
 export const PART_STATUSES = Object.freeze(['pending', 'requested', 'received', 'self']);
+export const REPAIR_SUBMITTED_BY = Object.freeze(['customer', 'third_party']);
+export const REPAIR_TYPES = Object.freeze(['repair', 'inspection', 'warranty']);
+export const DATA_BACKUP_STATUSES = Object.freeze(['done', 'not_done', 'na']);
+export const ADVANCE_PAYMENT_MODES = Object.freeze(['cash', 'upi', 'other']);
 
 const partSchema = new mongoose.Schema(
   {
@@ -94,9 +98,20 @@ const statusHistorySchema = new mongoose.Schema(
 const repairJobSchema = new mongoose.Schema(
   {
     jobNumber: { type: Number, required: true, unique: true, min: 1, immutable: true },
+    queueNumber: { type: String, trim: true, maxlength: 30, default: null },
+    branch: { type: String, trim: true, maxlength: 80, default: null },
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true, immutable: true },
     // Optional link to the customer inquiry this job card was created from (1:1)
     inquiryId: { type: mongoose.Schema.Types.ObjectId, ref: 'Inquiry', default: null },
+
+    // Intake / send-for-repair details shown on the Acknowledgement Receipt slip
+    alternateMobile: { type: String, trim: true, maxlength: 20, default: null },
+    contactEmail: { type: String, trim: true, lowercase: true, maxlength: 254, default: null },
+    submittedBy: { type: String, enum: REPAIR_SUBMITTED_BY, default: 'customer' },
+    idReference: { type: String, trim: true, maxlength: 80, default: null },
+    repairType: { type: String, enum: REPAIR_TYPES, default: 'repair' },
+    dataBackup: { type: String, enum: [...DATA_BACKUP_STATUSES, null], default: null },
+    advancePaymentMode: { type: String, enum: [...ADVANCE_PAYMENT_MODES, null], default: null },
 
     device: {
       type: { type: String, enum: REPAIR_DEVICES, default: 'mobile' },
@@ -105,6 +120,7 @@ const repairJobSchema = new mongoose.Schema(
       imei: { type: String, match: /^\d{15}$/, default: null },
       serialNumber: { type: String, trim: true, uppercase: true, maxlength: 30, default: null },
       color: { type: String, trim: true, maxlength: 40, default: null },
+      purchaseDate: { type: Date, default: null },
       condition: { type: String, trim: true, maxlength: 250, default: null },
       // Admin-only unlock/pattern note (never sent to customer audience)
       passcodeNote: { type: String, trim: true, maxlength: 60, default: null },

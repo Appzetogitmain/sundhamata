@@ -11,6 +11,10 @@ import { EditProfilePage } from '../pages/EditProfilePage';
 import { CouponsPage } from '../pages/CouponsPage';
 import { LoyaltyPage } from '../pages/LoyaltyPage';
 import { InquiryPage } from '../pages/InquiryPage';
+import { SupportPage } from '../pages/SupportPage';
+import { NewTicketPage } from '../pages/NewTicketPage';
+import { SupportDetailPage } from '../pages/SupportDetailPage';
+import { WishlistPage } from '../pages/WishlistPage';
 import { PrivacyPage, TermsPage } from '../pages/LegalPages';
 
 /**
@@ -111,6 +115,22 @@ export const userRoutes = [
           {
             path: 'inquiry',
             element: <InquiryPage />,
+          },
+          {
+            path: 'support',
+            element: <SupportPage />,
+          },
+          {
+            path: 'support/new',
+            element: <NewTicketPage />,
+          },
+          {
+            path: 'support/:id',
+            element: <SupportDetailPage />,
+          },
+          {
+            path: 'wishlist',
+            element: <WishlistPage />,
           },
         ],
       },

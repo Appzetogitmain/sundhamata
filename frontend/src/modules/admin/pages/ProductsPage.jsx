@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Package, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import { adminProductService } from '../../../services/adminProductService';
+import { ImagePlus, Package, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { adminProductService, catalogImageUrl } from '../../../services/adminProductService';
 import { formatDate, formatINR } from '../../../utils/formatters';
 import { useToast } from '../context/ToastContext';
 
@@ -10,9 +10,18 @@ const EMPTY_FORM = { name: '', category: 'phones', brand: '', model: '', hsn: ''
 const inputClass =
   'w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-stone-900 focus:outline-hidden focus:border-brand-600 shadow-2xs';
 
+const IMAGE_SLOTS = [
+  { key: 'front', label: 'Front' },
+  { key: 'back', label: 'Back' },
+  { key: 'infographic', label: 'Detail' },
+];
+
+const primaryThumb = (p) =>
+  catalogImageUrl(p?.images?.front || p?.images?.back || p?.images?.infographic);
+
 /** Add / edit a catalog product */
 const ProductForm = ({ initial, onClose, onSaved }) => {
-  const { showError } = useToast();
+  const { showSuccess, showError } = useToast();
   const [form, setForm] = useState(() =>
     initial
       ? {
@@ -26,8 +35,38 @@ const ProductForm = ({ initial, onClose, onSaved }) => {
         }
       : EMPTY_FORM
   );
+  const [images, setImages] = useState(() => initial?.images ?? { front: null, back: null, infographic: null });
+  const [uploadingSlot, setUploadingSlot] = useState(null);
   const [saving, setSaving] = useState(false);
   const set = (field) => (e) => setForm((prev) => ({ ...prev, [field]: e.target.value }));
+
+  const handleUploadSlot = async (slot, file) => {
+    if (!initial?.id || !file) return;
+    setUploadingSlot(slot);
+    try {
+      const updated = await adminProductService.uploadImage(initial.id, slot, file);
+      setImages(updated.images ?? images);
+      showSuccess('Image saved', `${slot} image updated.`);
+    } catch (err) {
+      showError('Upload failed', err.message || 'Could not upload image.');
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
+
+  const handleRemoveSlot = async (slot) => {
+    if (!initial?.id) return;
+    setUploadingSlot(slot);
+    try {
+      const updated = await adminProductService.removeImage(initial.id, slot);
+      setImages(updated.images ?? images);
+      showSuccess('Removed', `${slot} image removed.`);
+    } catch (err) {
+      showError('Error', err.message || 'Could not remove image.');
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -116,6 +155,71 @@ const ProductForm = ({ initial, onClose, onSaved }) => {
             />
           </div>
         </div>
+
+        {initial && (
+          <div className="space-y-2 pt-2 border-t border-stone-100">
+            <label className="font-medium text-stone-700 block">Product Images (Front / Back / Detail)</label>
+            <div className="grid grid-cols-3 gap-2.5">
+              {IMAGE_SLOTS.map(({ key, label }) => {
+                const url = catalogImageUrl(images?.[key]);
+                const busy = uploadingSlot === key;
+                return (
+                  <div key={key} className="space-y-1">
+                    <div className="relative aspect-square rounded-lg border border-dashed border-stone-300 bg-stone-50 overflow-hidden flex items-center justify-center">
+                      {url ? (
+                        <>
+                          <img src={url} alt={`${initial.name} ${label}`} className="w-full h-full object-contain p-1 bg-white" />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleRemoveSlot(key)}
+                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-stone-900/75 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
+                            aria-label={`Remove ${label} image`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </>
+                      ) : (
+                        <label className="w-full h-full flex flex-col items-center justify-center gap-1 text-stone-400 hover:text-brand-600 cursor-pointer">
+                          <ImagePlus className="w-4 h-4" />
+                          <span className="text-[10px] font-medium">{busy ? 'Saving...' : label}</span>
+                          <input
+                            type="file"
+                            className="hidden"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            disabled={busy}
+                            onChange={(e) => {
+                              handleUploadSlot(key, e.target.files?.[0]);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-medium text-stone-500">{label}</span>
+                      {url && (
+                        <label className="text-[10px] font-medium text-brand-600 hover:underline cursor-pointer">
+                          {busy ? '...' : 'Replace'}
+                          <input
+                            type="file"
+                            className="hidden"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            disabled={busy}
+                            onChange={(e) => {
+                              handleUploadSlot(key, e.target.files?.[0]);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <div className="flex justify-end gap-2 pt-1">
           <button type="button" onClick={onClose} className="py-2 px-3.5 rounded-lg border border-stone-300 text-stone-700 font-medium hover:bg-stone-50 cursor-pointer">
@@ -243,11 +347,24 @@ export const ProductsPage = () => {
                   </td>
                 </tr>
               )}
-              {data?.items.map((p) => (
+              {data?.items.map((p) => {
+                const thumb = primaryThumb(p);
+                return (
                 <tr key={p.id} className="hover:bg-stone-50/60">
                   <td className="py-3 px-5">
-                    <span className="font-medium text-stone-900 block">{p.name}</span>
-                    <span className="text-[11px] text-stone-400">{[p.brand, p.model].filter(Boolean).join(' · ') || '—'}</span>
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-lg border border-stone-200 bg-white overflow-hidden flex items-center justify-center shrink-0">
+                        {thumb ? (
+                          <img src={thumb} alt={p.name} className="w-full h-full object-contain p-0.5" />
+                        ) : (
+                          <Package className="w-4 h-4 text-stone-300" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <span className="font-medium text-stone-900 block truncate">{p.name}</span>
+                        <span className="text-[11px] text-stone-400">{[p.brand, p.model].filter(Boolean).join(' · ') || '—'}</span>
+                      </div>
+                    </div>
                   </td>
                   <td className="py-3 px-4 text-stone-600 whitespace-nowrap">{CATEGORY_LABELS[p.category]}</td>
                   <td className="py-3 px-4 text-stone-500 max-w-[240px]">
@@ -276,7 +393,8 @@ export const ProductsPage = () => {
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -1,6 +1,19 @@
 import mongoose from 'mongoose';
 import { PURCHASE_CATEGORIES } from './Purchase.js';
 
+export const PRODUCT_IMAGE_SLOTS = Object.freeze(['front', 'back', 'infographic']);
+
+const imageSlotSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true },
+    fileId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    contentType: { type: String, required: true },
+    size: { type: Number, required: true },
+    uploadedAt: { type: Date, required: true, default: Date.now },
+  },
+  { _id: false }
+);
+
 /** Case/spacing-insensitive key: "Samsung  galaxy S25" and "samsung Galaxy S25" are one product. */
 export const productKeyOf = (name) => String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -23,6 +36,12 @@ const productSchema = new mongoose.Schema(
     warrantyMonths: { type: Number, min: 0, default: null },
     timesSold: { type: Number, min: 0, default: 0 },
     lastSoldAt: { type: Date, default: null },
+    // Product catalog photos (GridFS "catalogImages"): front, back, and detail/infographic
+    images: {
+      front: { type: imageSlotSchema, default: null },
+      back: { type: imageSlotSchema, default: null },
+      infographic: { type: imageSlotSchema, default: null },
+    },
     // "purchase" = learned automatically, "admin" = added on the Products page
     source: { type: String, enum: ['purchase', 'admin'], default: 'purchase' },
   },
@@ -31,5 +50,8 @@ const productSchema = new mongoose.Schema(
 
 productSchema.index({ timesSold: -1, lastSoldAt: -1 });
 productSchema.index({ name: 1 });
+productSchema.index({ 'images.front.key': 1 }, { sparse: true });
+productSchema.index({ 'images.back.key': 1 }, { sparse: true });
+productSchema.index({ 'images.infographic.key': 1 }, { sparse: true });
 
 export const Product = mongoose.model('Product', productSchema);

@@ -46,6 +46,7 @@ import {
   updateVendorSchema,
 } from '../validators/vendor.validators.js';
 import { REFURBISHED_IMAGE_SLOTS } from '../models/RefurbishedPhone.js';
+import { PRODUCT_IMAGE_SLOTS } from '../models/Product.js';
 import { updateStartupAdSchema } from '../validators/startupAd.validators.js';
 import { legalKeyParamsSchema, updateLegalSchema } from '../validators/legal.validators.js';
 import {
@@ -54,12 +55,23 @@ import {
   reorderBannersSchema,
   updateBannerSchema,
 } from '../validators/banner.validators.js';
+import {
+  addTicketMessageSchema,
+  adminCreateTicketSchema,
+  adminUpdateTicketSchema,
+  listTicketsQuerySchema,
+  resolveTicketSchema,
+} from '../validators/ticket.validators.js';
 
 const activityQuerySchema = z.object({ limit: z.coerce.number().int().min(1).max(50).default(20) });
 const billUploadQuerySchema = z.object({ filename: z.string().trim().max(255).optional() });
 const refurbishedImageParamsSchema = z.object({
   id: objectIdSchema,
   slot: z.enum(REFURBISHED_IMAGE_SLOTS),
+});
+const catalogImageParamsSchema = z.object({
+  id: objectIdSchema,
+  slot: z.enum(PRODUCT_IMAGE_SLOTS),
 });
 const couponCodeParamsSchema = z.object({ code: z.string().trim().min(1).max(40) });
 const redeemCouponBodySchema = z.strictObject({
@@ -119,6 +131,19 @@ export const createAdminRouter = () => {
     admin.updateProduct
   );
   router.delete('/products/:id', can(P.PURCHASES_WRITE), validate({ params: idParamsSchema }), admin.deleteProduct);
+  router.post(
+    '/products/:id/images/:slot',
+    can(P.PURCHASES_WRITE),
+    validate({ params: catalogImageParamsSchema }),
+    rawImageUpload,
+    admin.uploadCatalogProductImage
+  );
+  router.delete(
+    '/products/:id/images/:slot',
+    can(P.PURCHASES_WRITE),
+    validate({ params: catalogImageParamsSchema }),
+    admin.deleteCatalogProductImage
+  );
 
   // Coupon lookup before billing (the coupon itself is redeemed with `couponCode` on POST /purchases)
   // A voucher code like WELCOME6D needs ?customerId= (the selected customer); a scanned QR does not
@@ -350,6 +375,36 @@ export const createAdminRouter = () => {
 
   router.get('/settings', can(P.SETTINGS_READ), admin.getSettings);
   router.patch('/settings', can(P.SETTINGS_WRITE), validate({ body: updateSettingsSchema }), admin.updateSettings);
+
+  // Helpdesk & Complaints
+  router.get('/tickets', can(P.HELPDESK_READ), validate({ query: listTicketsQuerySchema }), admin.listTickets);
+  router.post('/tickets', can(P.HELPDESK_WRITE), validate({ body: adminCreateTicketSchema }), admin.createTicket);
+  router.get('/tickets/:id', can(P.HELPDESK_READ), validate({ params: idParamsSchema }), admin.getTicket);
+  router.patch(
+    '/tickets/:id',
+    can(P.HELPDESK_WRITE),
+    validate({ params: idParamsSchema, body: adminUpdateTicketSchema }),
+    admin.updateTicket
+  );
+  router.post(
+    '/tickets/:id/messages',
+    can(P.HELPDESK_WRITE),
+    validate({ params: idParamsSchema, body: addTicketMessageSchema }),
+    admin.addTicketMessage
+  );
+  router.post(
+    '/tickets/:id/resolve',
+    can(P.HELPDESK_WRITE),
+    validate({ params: idParamsSchema, body: resolveTicketSchema }),
+    admin.resolveTicket
+  );
+  router.post(
+    '/tickets/:id/attachments',
+    can(P.HELPDESK_WRITE),
+    validate({ params: idParamsSchema, query: billUploadQuerySchema }),
+    rawBillUpload,
+    admin.uploadTicketAttachment
+  );
 
   return router;
 };

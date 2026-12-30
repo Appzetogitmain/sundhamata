@@ -13,7 +13,7 @@ import { notifyCustomer } from './push.service.js';
 
 const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
 
-const CUSTOMER_FIELDS = 'name mobile customerCode';
+const CUSTOMER_FIELDS = 'name mobile customerCode email';
 const STATUS_LABELS = Object.freeze({
   received: 'Received',
   diagnosis: 'Under Diagnosis',
@@ -95,7 +95,13 @@ export const serializeRepairJob = (job, { audience = 'admin' } = {}) => {
     id: job._id.toString(),
     jobCode: formatRepairCode(job.jobNumber),
     jobNumber: job.jobNumber,
+    queueNumber: job.queueNumber ?? null,
+    branch: job.branch ?? null,
     inquiryId: job.inquiryId ? job.inquiryId.toString() : null,
+    submittedBy: job.submittedBy ?? 'customer',
+    repairType: job.repairType ?? 'repair',
+    dataBackup: job.dataBackup ?? null,
+    advancePaymentMode: job.advancePaymentMode ?? null,
     device: {
       type: job.device?.type ?? 'mobile',
       brand: job.device?.brand ?? '',
@@ -103,6 +109,7 @@ export const serializeRepairJob = (job, { audience = 'admin' } = {}) => {
       imei: job.device?.imei ?? null,
       serialNumber: job.device?.serialNumber ?? null,
       color: job.device?.color ?? null,
+      purchaseDate: job.device?.purchaseDate ?? null,
       condition: job.device?.condition ?? null,
       accessories: job.device?.accessories ?? [],
       ...(audience === 'admin' ? { passcodeNote: job.device?.passcodeNote ?? null } : {}),
@@ -163,18 +170,30 @@ export const serializeRepairJob = (job, { audience = 'admin' } = {}) => {
   };
 
   if (audience !== 'admin') return base;
+  const creator = job.createdBy;
   return {
     ...base,
+    alternateMobile: job.alternateMobile ?? null,
+    contactEmail: job.contactEmail ?? null,
+    idReference: job.idReference ?? null,
+    receivedBy:
+      creator && typeof creator === 'object' && creator.name ? creator.name : null,
     notes: job.notes ?? null,
     customer:
       c && typeof c === 'object' && c.name !== undefined
-        ? { id: c._id.toString(), name: c.name, mobile: c.mobile, customerCode: c.customerCode }
+        ? {
+            id: c._id.toString(),
+            name: c.name,
+            mobile: c.mobile,
+            customerCode: c.customerCode,
+            email: c.email ?? null,
+          }
         : null,
     customerId: c && typeof c === 'object' && c._id ? c._id.toString() : job.customerId?.toString?.() ?? null,
   };
 };
 
-const populateJob = (query) => query.populate('customerId', CUSTOMER_FIELDS);
+const populateJob = (query) => query.populate('customerId', CUSTOMER_FIELDS).populate('createdBy', 'name');
 
 export const createRepairJob = async (input, admin) => {
   const customer = await Customer.findById(input.customerId).lean();
@@ -186,12 +205,22 @@ export const createRepairJob = async (input, admin) => {
 
   const job = await RepairJob.create({
     jobNumber,
+    queueNumber: input.queueNumber ?? null,
+    branch: input.branch ?? null,
     customerId: customer._id,
+    alternateMobile: input.alternateMobile ?? null,
+    contactEmail: input.contactEmail ?? null,
+    submittedBy: input.submittedBy ?? 'customer',
+    idReference: input.idReference ?? null,
+    repairType: input.repairType ?? 'repair',
+    dataBackup: input.dataBackup ?? null,
+    advancePaymentMode: input.advancePaymentMode ?? null,
     device: {
       ...input.device,
       imei: input.device.imei ?? null,
       serialNumber: input.device.serialNumber ?? null,
       color: input.device.color ?? null,
+      purchaseDate: input.device.purchaseDate ?? null,
       condition: input.device.condition ?? null,
       passcodeNote: input.device.passcodeNote ?? null,
       accessories: input.device.accessories ?? [],
@@ -296,9 +325,11 @@ export const listRepairJobs = async ({ page = 1, limit = 20, search, status = 'a
     const jobNumber = parseRepairCode(search);
     filter.$or = [
       ...(jobNumber ? [{ jobNumber }] : []),
+      { queueNumber: regex },
       { 'device.brand': regex },
       { 'device.model': regex },
       { 'device.imei': regex },
+      { 'device.serialNumber': regex },
       { 'issue.problem': regex },
       { assignedTechnician: regex },
       { invoiceNumber: regex },
@@ -375,6 +406,23 @@ export const updateRepairJob = async (id, patch, admin) => {
   const job = await RepairJob.findById(id);
   if (!job) throw ApiError.notFound('Repair job card not found');
 
+  const topLevelFields = [
+    'queueNumber',
+    'branch',
+    'alternateMobile',
+    'contactEmail',
+    'submittedBy',
+    'idReference',
+    'repairType',
+    'dataBackup',
+    'advancePaymentMode',
+    'assignedTechnician',
+    'notes',
+  ];
+  for (const field of topLevelFields) {
+    if (patch[field] !== undefined) job[field] = patch[field];
+  }
+
   if (patch.device) {
     for (const [k, v] of Object.entries(patch.device)) {
       if (v !== undefined) job.device[k] = v;
@@ -385,7 +433,6 @@ export const updateRepairJob = async (id, patch, admin) => {
       if (v !== undefined) job.issue[k] = v;
     }
   }
-  if (patch.assignedTechnician !== undefined) job.assignedTechnician = patch.assignedTechnician;
   if (patch.estimate) {
     if (patch.estimate.amount !== undefined) job.estimate.amount = patch.estimate.amount;
     if (patch.estimate.expectedDate !== undefined) job.estimate.expectedDate = patch.estimate.expectedDate;
@@ -397,7 +444,6 @@ export const updateRepairJob = async (id, patch, admin) => {
   if (patch.parts !== undefined) job.parts = computeParts(patch.parts, job.parts ?? []);
   if (patch.labourCharge !== undefined) job.labourCharge = roundMoney(patch.labourCharge);
   if (patch.advancePaid !== undefined) job.advancePaid = roundMoney(patch.advancePaid);
-  if (patch.notes !== undefined) job.notes = patch.notes;
 
   job.updatedBy = admin._id;
   await job.save();

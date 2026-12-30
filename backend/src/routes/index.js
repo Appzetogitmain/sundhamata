@@ -10,6 +10,8 @@ import { LEGAL_KEYS } from '../models/LegalDocument.js';
 import { sendProductImage } from '../services/productImage.service.js';
 import { sendRefurbishedImage } from '../services/refurbishedImage.service.js';
 import { sendVendorPaymentProof } from '../services/vendorPaymentProof.service.js';
+import { sendTicketAttachment } from '../services/ticketAttachment.service.js';
+import { sendCatalogImage } from '../services/catalogImage.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { createAdminRouter } from './admin.routes.js';
@@ -71,6 +73,16 @@ export const createApiRouter = (limiters) => {
   router.get('/vendor-payment-proofs/:key', (req, res) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Image not found');
     return sendVendorPaymentProof(res, req.params.key);
+  });
+  // helpdesk ticket attachments by unguessable key (see services/ticketAttachment.service.js)
+  router.get('/ticket-attachments/:key', (req, res) => {
+    if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Attachment not found');
+    return sendTicketAttachment(res, req.params.key);
+  });
+  // catalog product images (front / back / infographic) by unguessable key
+  router.get('/catalog-images/:key', (req, res) => {
+    if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Image not found');
+    return sendCatalogImage(res, req.params.key);
   });
   router.use('/customer', createCustomerRouter());
   router.use('/admin', createAdminRouter());

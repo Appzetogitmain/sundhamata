@@ -206,4 +206,149 @@ describe('Repairing & Service workflow', () => {
     expect(unlinked.body.data.repair.billing.isBilled).toBe(false);
     expect(unlinked.body.data.repair.billing.purchaseId).toBeNull();
   });
+
+  it('stores, updates, searches, validates, and protects all Acknowledgement Receipt slip fields', async () => {
+    const custWithEmail = await createTestCustomer({
+      mobile: '+919876511111',
+      name: 'Slip Customer',
+      email: 'slip@example.com',
+    });
+    const { auth: slipCustAuth } = await loginAsCustomer(app, '+919876511111');
+
+    // Invalid enum / phone / email rejected cleanly
+    await api()
+      .post('/api/v1/admin/repairs')
+      .set('Authorization', adminAuth)
+      .send({
+        customerId: custWithEmail.id,
+        alternateMobile: '123',
+        device: { brand: 'Samsung', model: 'S24' },
+        issue: { problem: 'Screen crack' },
+      })
+      .expect(422);
+
+    await api()
+      .post('/api/v1/admin/repairs')
+      .set('Authorization', adminAuth)
+      .send({
+        customerId: custWithEmail.id,
+        repairType: 'invalid_type',
+        device: { brand: 'Samsung', model: 'S24' },
+        issue: { problem: 'Screen crack' },
+      })
+      .expect(422);
+
+    const created = await api()
+      .post('/api/v1/admin/repairs')
+      .set('Authorization', adminAuth)
+      .send({
+        customerId: custWithEmail.id,
+        queueNumber: 'Q-14',
+        branch: 'Narol Outlet',
+        alternateMobile: '+91 98290 00001',
+        contactEmail: 'alt@example.com',
+        submittedBy: 'third_party',
+        idReference: 'AADHAAR-XXXX-1234',
+        repairType: 'warranty',
+        dataBackup: 'not_done',
+        advancePaymentMode: 'upi',
+        device: {
+          type: 'tablet',
+          brand: 'Apple',
+          model: 'iPad Air',
+          serialNumber: 'sn-abc-999',
+          color: 'Starlight',
+          purchaseDate: '2026-01-15',
+          condition: 'Minor corner dent',
+          passcodeNote: 'PIN: 4321',
+          accessories: ['Charger', 'Case / Cover'],
+        },
+        issue: {
+          problem: 'Touch not responding',
+          details: 'Bottom half stopped working after drop',
+        },
+        estimate: { amount: 4000, expectedDate: '2027-01-05' },
+        advancePaid: 1000,
+        notes: 'Check display flex cable',
+      })
+      .expect(201);
+
+    const job = created.body.data.repair;
+    expect(job.queueNumber).toBe('Q-14');
+    expect(job.branch).toBe('Narol Outlet');
+    expect(job.alternateMobile).toBe('+91 98290 00001');
+    expect(job.contactEmail).toBe('alt@example.com');
+    expect(job.customer.email).toBe('slip@example.com');
+    expect(job.submittedBy).toBe('third_party');
+    expect(job.idReference).toBe('AADHAAR-XXXX-1234');
+    expect(job.repairType).toBe('warranty');
+    expect(job.dataBackup).toBe('not_done');
+    expect(job.advancePaymentMode).toBe('upi');
+    expect(job.receivedBy).toBeTruthy();
+    expect(job.device.type).toBe('tablet');
+    expect(job.device.serialNumber).toBe('SN-ABC-999');
+    expect(job.device.purchaseDate).toContain('2026-01-15');
+    expect(job.issue.details).toBe('Bottom half stopped working after drop');
+    // Balance in totals stays parts+labour based for billing integrity
+    expect(job.totals.balanceDue).toBe(0);
+
+    // Searchable by queue number and serial number
+    const byQueue = await api()
+      .get('/api/v1/admin/repairs')
+      .query({ search: 'Q-14' })
+      .set('Authorization', adminAuth)
+      .expect(200);
+    expect(byQueue.body.data.items).toHaveLength(1);
+    expect(byQueue.body.data.items[0].id).toBe(job.id);
+
+    const bySerial = await api()
+      .get('/api/v1/admin/repairs')
+      .query({ search: 'SN-ABC-999' })
+      .set('Authorization', adminAuth)
+      .expect(200);
+    expect(bySerial.body.data.items).toHaveLength(1);
+
+    // Updating and clearing optional slip fields works cleanly
+    const patched = await api()
+      .patch(`/api/v1/admin/repairs/${job.id}`)
+      .set('Authorization', adminAuth)
+      .send({
+        queueNumber: 'Q-15',
+        dataBackup: 'done',
+        repairType: 'inspection',
+        submittedBy: 'customer',
+        advancePaymentMode: 'cash',
+        idReference: null,
+        contactEmail: '',
+        device: { purchaseDate: null, serialNumber: 'NEW-SN-01' },
+      })
+      .expect(200);
+
+    const updated = patched.body.data.repair;
+    expect(updated.queueNumber).toBe('Q-15');
+    expect(updated.dataBackup).toBe('done');
+    expect(updated.repairType).toBe('inspection');
+    expect(updated.submittedBy).toBe('customer');
+    expect(updated.advancePaymentMode).toBe('cash');
+    expect(updated.idReference).toBeNull();
+    expect(updated.contactEmail).toBeNull();
+    expect(updated.device.purchaseDate).toBeNull();
+    expect(updated.device.serialNumber).toBe('NEW-SN-01');
+
+    // Customer audience omits staff-only & private intake fields
+    const custView = await api()
+      .get(`/api/v1/customer/repairs/${job.id}`)
+      .set('Authorization', slipCustAuth)
+      .expect(200);
+    const cJob = custView.body.data.repair;
+    expect(cJob.queueNumber).toBe('Q-15');
+    expect(cJob.repairType).toBe('inspection');
+    expect(cJob.dataBackup).toBe('done');
+    expect(cJob.alternateMobile).toBeUndefined();
+    expect(cJob.contactEmail).toBeUndefined();
+    expect(cJob.idReference).toBeUndefined();
+    expect(cJob.receivedBy).toBeUndefined();
+    expect(cJob.notes).toBeUndefined();
+    expect(cJob.device.passcodeNote).toBeUndefined();
+  });
 });

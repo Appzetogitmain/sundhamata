@@ -10,9 +10,11 @@ import * as inquiryPhotoService from '../services/inquiryPhoto.service.js';
 import * as loyaltyService from '../services/loyalty.service.js';
 import * as purchaseService from '../services/purchase.service.js';
 import * as pushService from '../services/push.service.js';
+import * as ticketService from '../services/ticket.service.js';
+import * as ticketAttachmentService from '../services/ticketAttachment.service.js';
 import { getSettings } from '../services/settings.service.js';
 import { sendCreated, sendSuccess } from '../utils/apiResponse.js';
-import { serializeCustomer, serializePublicStore } from '../utils/serializers.js';
+import { serializeCustomer, serializePublicStore, serializeTicket } from '../utils/serializers.js';
 
 // Every handler scopes queries to req.customer._id — customers can only ever
 // see their own profile, purchases and loyalty entries.
@@ -166,4 +168,52 @@ export const listMyRepairs = async (req, res) => {
 
 export const getMyRepair = async (req, res) => {
   sendSuccess(res, { data: { repair: await repairService.getCustomerRepairJob(req.customer._id, req.valid.params.id) } });
+};
+
+// ---- Helpdesk & Complaints (customer's own tickets)
+
+export const listMyTickets = async (req, res) => {
+  const { items, total, page, limit } = await ticketService.listCustomerTickets(req.customer._id, req.valid.query);
+  sendSuccess(res, {
+    data: {
+      items: items.map((t) => serializeTicket(t, { audience: 'customer' })),
+      pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+    },
+  });
+};
+
+export const createMyTicket = async (req, res) => {
+  const ticket = await ticketService.createCustomerTicket(req.customer, req.valid.body);
+  sendCreated(res, { data: { ticket: serializeTicket(ticket, { audience: 'customer' }) }, message: 'Complaint submitted' });
+};
+
+export const getMyTicket = async (req, res) => {
+  const ticket = await ticketService.getCustomerTicketById(req.customer._id, req.valid.params.id);
+  sendSuccess(res, { data: { ticket: serializeTicket(ticket, { audience: 'customer' }) } });
+};
+
+export const addMyTicketMessage = async (req, res) => {
+  const ticket = await ticketService.addCustomerTicketMessage(req.customer, req.valid.params.id, req.valid.body);
+  sendCreated(res, { data: { ticket: serializeTicket(ticket, { audience: 'customer' }) }, message: 'Reply sent' });
+};
+
+export const uploadMyTicketAttachment = async (req, res) => {
+  await ticketAttachmentService.addTicketAttachment({
+    ticketId: req.valid.params.id,
+    customerId: req.customer._id,
+    buffer: req.body,
+    filename: req.valid.query?.filename,
+  });
+  const ticket = await ticketService.getCustomerTicketById(req.customer._id, req.valid.params.id);
+  sendCreated(res, { data: { ticket: serializeTicket(ticket, { audience: 'customer' }) }, message: 'Attachment added' });
+};
+
+export const reopenMyTicket = async (req, res) => {
+  const ticket = await ticketService.reopenCustomerTicket(req.customer, req.valid.params.id, req.valid.body?.note);
+  sendSuccess(res, { data: { ticket: serializeTicket(ticket, { audience: 'customer' }) }, message: 'Ticket reopened' });
+};
+
+export const submitMyTicketFeedback = async (req, res) => {
+  const ticket = await ticketService.submitCustomerFeedback(req.customer, req.valid.params.id, req.valid.body);
+  sendSuccess(res, { data: { ticket: serializeTicket(ticket, { audience: 'customer' }) }, message: 'Thank you for your feedback' });
 };

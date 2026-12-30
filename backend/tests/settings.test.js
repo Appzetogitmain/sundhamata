@@ -28,6 +28,10 @@ describe('Store settings', () => {
       .send({
         storeName: 'Sundhamata Mobile Ahmedabad',
         tagline: 'Smart Phones Smart People',
+        legalName: 'Sundhamata Mobile & Electronics Pvt. Ltd.',
+        tradeName: 'Sundhamata Mobile',
+        cin: 'u51909gj2024ptc123456',
+        pan: 'aabcs1429p',
         address: '70, Chandannagar, Near Aryamanflat, Bharatmata Chok, Bhamriyakuwa, Narol',
         city: 'Ahmedabad',
         state: 'Gujarat',
@@ -38,6 +42,10 @@ describe('Store settings', () => {
       .expect(200);
     expect(res.body.data.settings).toMatchObject({
       storeName: 'Sundhamata Mobile Ahmedabad',
+      legalName: 'Sundhamata Mobile & Electronics Pvt. Ltd.',
+      tradeName: 'Sundhamata Mobile',
+      cin: 'U51909GJ2024PTC123456',
+      pan: 'AABCS1429P',
       contactNumber: '+91 98290 12345',
       city: 'Ahmedabad',
       state: 'Gujarat',
@@ -48,6 +56,8 @@ describe('Store settings', () => {
     await api().patch('/api/v1/admin/settings').set('Authorization', auth).send({ loyalty: { pointsPerHundredRupees: 0 } }).expect(422);
     await api().patch('/api/v1/admin/settings').set('Authorization', auth).send({ storeName: '' }).expect(422);
     await api().patch('/api/v1/admin/settings').set('Authorization', auth).send({ gstin: 'INVALID' }).expect(422);
+    await api().patch('/api/v1/admin/settings').set('Authorization', auth).send({ cin: 'INVALID' }).expect(422);
+    await api().patch('/api/v1/admin/settings').set('Authorization', auth).send({ pan: 'INVALID' }).expect(422);
     await api().patch('/api/v1/admin/settings').set('Authorization', auth).send({ unknownField: 1 }).expect(422);
     expect(await StoreSettings.countDocuments()).toBe(1);
   });

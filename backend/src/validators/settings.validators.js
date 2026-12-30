@@ -38,12 +38,31 @@ export const updateSettingsSchema = z
     storeName: z.string().trim().min(2, 'Store name is required').max(80).optional(),
     tagline: optionalTextSchema(120).optional(),
     legalName: optionalTextSchema(120).optional(),
+    tradeName: optionalTextSchema(120).optional(),
     gstin: z
       .preprocess(
         (v) => (typeof v === 'string' ? v.trim().toUpperCase() || null : v ?? null),
         z
           .string()
           .regex(/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, 'Enter a valid 15-character GSTIN')
+          .nullable()
+      )
+      .optional(),
+    cin: z
+      .preprocess(
+        (v) => (typeof v === 'string' ? v.trim().toUpperCase() || null : v ?? null),
+        z
+          .string()
+          .regex(/^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/, 'Enter a valid 21-character CIN')
+          .nullable()
+      )
+      .optional(),
+    pan: z
+      .preprocess(
+        (v) => (typeof v === 'string' ? v.trim().toUpperCase() || null : v ?? null),
+        z
+          .string()
+          .regex(/^[A-Z]{5}\d{4}[A-Z]$/, 'Enter a valid 10-character PAN')
           .nullable()
       )
       .optional(),

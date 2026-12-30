@@ -101,6 +101,44 @@ html:has(.admin-shell) body {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
+
+  /* Printing / "Save as PDF" from the repair acknowledgement receipt */
+  @page repair-slip {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+  body:has(.repair-slip-print-root) #root {
+    display: none !important;
+  }
+  html:has(.repair-slip-print-root),
+  body:has(.repair-slip-print-root) {
+    background: #fff !important;
+  }
+  .repair-slip-print-root {
+    position: static !important;
+    display: block !important;
+    padding: 0 !important;
+    page: repair-slip;
+  }
+  .repair-slip-print-root .repair-slip-sheet {
+    max-width: none !important;
+    max-height: none !important;
+    width: 100% !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+  .repair-slip-print-root .repair-slip-body {
+    overflow: visible !important;
+    padding: 0 !important;
+  }
+  .repair-slip-print-root * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }
 
 /* Hide native up/down spinner arrows on number inputs */

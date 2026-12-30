@@ -12,6 +12,36 @@ export const REPAIR_STATUS_META = {
 
 export const REPAIR_FLOW = ['received', 'approved', 'repairing', 'ready', 'delivered'];
 
+export const REPAIR_DEVICE_LABELS = {
+  mobile: 'Mobile',
+  tablet: 'Tablet',
+  computer: 'Computer / Laptop',
+  other: 'Other',
+};
+
+export const REPAIR_SUBMITTED_BY_LABELS = {
+  customer: 'Customer',
+  third_party: 'Third Party',
+};
+
+export const REPAIR_TYPE_LABELS = {
+  repair: 'Repair',
+  inspection: 'Inspection',
+  warranty: 'Warranty',
+};
+
+export const DATA_BACKUP_LABELS = {
+  done: 'Done',
+  not_done: 'Not Done',
+  na: 'N.A.',
+};
+
+export const ADVANCE_PAYMENT_MODE_LABELS = {
+  cash: 'Cash',
+  upi: 'UPI',
+  other: 'Other',
+};
+
 export const adminRepairService = {
   list: (query) => adminApi.get('/admin/repairs', query),
   problemSuggestions: (search, limit = 15) =>

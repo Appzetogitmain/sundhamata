@@ -10,7 +10,14 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { adminRepairService, REPAIR_STATUS_META } from '../../../services/adminRepairService';
+import {
+  ADVANCE_PAYMENT_MODE_LABELS,
+  DATA_BACKUP_LABELS,
+  REPAIR_STATUS_META,
+  REPAIR_SUBMITTED_BY_LABELS,
+  REPAIR_TYPE_LABELS,
+  adminRepairService,
+} from '../../../services/adminRepairService';
 import { adminStaffService } from '../../../services/adminStaffService';
 import { customerService } from '../../../services/customerService';
 import { formatDate, formatINR } from '../../../utils/formatters';
@@ -33,11 +40,21 @@ const EMPTY_FORM = {
   customerId: '',
   customerName: '',
   customerMobile: '',
+  queueNumber: '',
+  branch: '',
+  alternateMobile: '',
+  contactEmail: '',
+  submittedBy: 'customer',
+  idReference: '',
+  repairType: 'repair',
+  dataBackup: '',
   deviceType: 'mobile',
   brand: '',
   model: '',
   imei: '',
+  serialNumber: '',
   color: '',
+  purchaseDate: '',
   condition: '',
   passcodeNote: '',
   accessories: '',
@@ -47,6 +64,7 @@ const EMPTY_FORM = {
   estimateAmount: '',
   expectedDate: '',
   advancePaid: '',
+  advancePaymentMode: '',
   notes: '',
 };
 
@@ -108,6 +126,7 @@ const CreateJobModal = ({ onClose, onCreated }) => {
             name: trimmedName,
             mobile: cleanedMobile,
             interest: 'Service',
+            ...(form.contactEmail.trim() ? { email: form.contactEmail.trim() } : {}),
           });
           targetCustomerId = createdCustomer.id;
         } catch (custErr) {
@@ -127,12 +146,23 @@ const CreateJobModal = ({ onClose, onCreated }) => {
 
       const payload = {
         customerId: targetCustomerId,
+        ...(form.queueNumber.trim() ? { queueNumber: form.queueNumber.trim() } : {}),
+        ...(form.branch.trim() ? { branch: form.branch.trim() } : {}),
+        ...(form.alternateMobile.trim() ? { alternateMobile: form.alternateMobile.trim() } : {}),
+        ...(form.contactEmail.trim() ? { contactEmail: form.contactEmail.trim() } : {}),
+        submittedBy: form.submittedBy || 'customer',
+        ...(form.idReference.trim() ? { idReference: form.idReference.trim() } : {}),
+        repairType: form.repairType || 'repair',
+        ...(form.dataBackup ? { dataBackup: form.dataBackup } : {}),
+        ...(form.advancePaymentMode ? { advancePaymentMode: form.advancePaymentMode } : {}),
         device: {
           type: form.deviceType,
           brand: form.brand.trim(),
           model: form.model.trim(),
           ...(form.imei.trim() ? { imei: form.imei.trim() } : {}),
+          ...(form.serialNumber.trim() ? { serialNumber: form.serialNumber.trim() } : {}),
           ...(form.color.trim() ? { color: form.color.trim() } : {}),
+          ...(form.purchaseDate ? { purchaseDate: form.purchaseDate } : {}),
           ...(form.condition.trim() ? { condition: form.condition.trim() } : {}),
           ...(form.passcodeNote.trim() ? { passcodeNote: form.passcodeNote.trim() } : {}),
           accessories: form.accessories
@@ -164,7 +194,7 @@ const CreateJobModal = ({ onClose, onCreated }) => {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/40 backdrop-blur-[1px] p-4">
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="bg-white rounded-2xl border border-stone-200 shadow-xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden">
         <div className="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-stone-900">New Repair Job Card</h2>
@@ -176,6 +206,30 @@ const CreateJobModal = ({ onClose, onCreated }) => {
         </div>
 
         <form onSubmit={submit} className="p-5 space-y-4 overflow-y-auto text-xs">
+          {/* Intake / Slip Reference */}
+          <div className="grid sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Queue No. (optional)</label>
+              <input
+                value={form.queueNumber}
+                maxLength={30}
+                onChange={(e) => setForm((f) => ({ ...f, queueNumber: e.target.value }))}
+                placeholder="e.g. Q-12"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Branch / Outlet (optional)</label>
+              <input
+                value={form.branch}
+                maxLength={80}
+                onChange={(e) => setForm((f) => ({ ...f, branch: e.target.value }))}
+                placeholder="Defaults to store name on slip"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+          </div>
+
           {/* Customer search + auto-fill / new customer fields */}
           <div className="space-y-3 p-3.5 rounded-xl border border-stone-200 bg-stone-50/60">
             <div className="space-y-1 relative">
@@ -194,6 +248,7 @@ const CreateJobModal = ({ onClose, onCreated }) => {
                           customerId: '',
                           customerName: '',
                           customerMobile: '',
+                          contactEmail: '',
                         }));
                         setCustQuery('');
                       }}
@@ -237,6 +292,7 @@ const CreateJobModal = ({ onClose, onCreated }) => {
                           customerId: c.id,
                           customerName: c.name || '',
                           customerMobile: c.mobile || '',
+                          contactEmail: c.email || '',
                         }));
                         setCustQuery('');
                         setCustResults([]);
@@ -291,6 +347,53 @@ const CreateJobModal = ({ onClose, onCreated }) => {
                 />
               </div>
             </div>
+
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Alternate No.</label>
+                <input
+                  type="tel"
+                  value={form.alternateMobile}
+                  maxLength={20}
+                  onChange={(e) => setForm((f) => ({ ...f, alternateMobile: e.target.value }))}
+                  placeholder="Optional phone"
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white tabular-nums focus:outline-hidden focus:border-brand-600"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Repair Submitted By</label>
+                <select
+                  value={form.submittedBy}
+                  onChange={(e) => setForm((f) => ({ ...f, submittedBy: e.target.value }))}
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+                >
+                  {Object.entries(REPAIR_SUBMITTED_BY_LABELS).map(([val, lbl]) => (
+                    <option key={val} value={val}>{lbl}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">Email (optional)</label>
+                <input
+                  type="email"
+                  value={form.contactEmail}
+                  maxLength={254}
+                  onChange={(e) => setForm((f) => ({ ...f, contactEmail: e.target.value }))}
+                  placeholder="name@example.com"
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-medium text-stone-700">ID / Reference</label>
+                <input
+                  value={form.idReference}
+                  maxLength={80}
+                  onChange={(e) => setForm((f) => ({ ...f, idReference: e.target.value }))}
+                  placeholder="Optional ID / ref"
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+                />
+              </div>
+            </div>
           </div>
 
           <div className="grid sm:grid-cols-3 gap-3">
@@ -340,6 +443,16 @@ const CreateJobModal = ({ onClose, onCreated }) => {
               />
             </div>
             <div className="space-y-1">
+              <label className="font-medium text-stone-700">Serial No. (optional)</label>
+              <input
+                value={form.serialNumber}
+                maxLength={30}
+                onChange={(e) => setForm((f) => ({ ...f, serialNumber: e.target.value }))}
+                placeholder="e.g. SN12345XYZ"
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg uppercase focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+            <div className="space-y-1">
               <label className="font-medium text-stone-700">Color</label>
               <input
                 value={form.color}
@@ -348,14 +461,51 @@ const CreateJobModal = ({ onClose, onCreated }) => {
                 className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
               />
             </div>
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Purchase Date (optional)</label>
+              <input
+                type="date"
+                value={form.purchaseDate}
+                onChange={(e) => setForm((f) => ({ ...f, purchaseDate: e.target.value }))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Repair Type</label>
+              <select
+                value={form.repairType}
+                onChange={(e) => setForm((f) => ({ ...f, repairType: e.target.value }))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+              >
+                {Object.entries(REPAIR_TYPE_LABELS).map(([val, lbl]) => (
+                  <option key={val} value={val}>{lbl}</option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Data Backup</label>
+              <select
+                value={form.dataBackup}
+                onChange={(e) => setForm((f) => ({ ...f, dataBackup: e.target.value }))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+              >
+                <option value="">Not specified</option>
+                {Object.entries(DATA_BACKUP_LABELS).map(([val, lbl]) => (
+                  <option key={val} value={val}>{lbl}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 gap-3">
             <UnlockField
               label="Unlock / Pattern Note"
               value={form.passcodeNote}
               onChange={(val) => setForm((f) => ({ ...f, passcodeNote: val }))}
             />
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="font-medium text-stone-700">Device Condition</label>
               <input
@@ -365,14 +515,15 @@ const CreateJobModal = ({ onClose, onCreated }) => {
                 className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
               />
             </div>
-            <AccessoriesPicker
-              value={form.accessories}
-              onChange={(val) => setForm((f) => ({ ...f, accessories: val }))}
-            />
           </div>
 
+          <AccessoriesPicker
+            value={form.accessories}
+            onChange={(val) => setForm((f) => ({ ...f, accessories: val }))}
+          />
+
           <div className="space-y-1">
-            <label className="font-medium text-stone-700">Problem / Issue *</label>
+            <label className="font-medium text-stone-700">Fault / Problem Described by Customer *</label>
             <ProblemAutocomplete
               required
               value={form.problem}
@@ -381,7 +532,19 @@ const CreateJobModal = ({ onClose, onCreated }) => {
             />
           </div>
 
-          <div className="grid sm:grid-cols-4 gap-3">
+          <div className="space-y-1">
+            <label className="font-medium text-stone-700">Problem Details (optional)</label>
+            <textarea
+              rows={2}
+              maxLength={1000}
+              value={form.details}
+              onChange={(e) => setForm((f) => ({ ...f, details: e.target.value }))}
+              placeholder="Additional description reported by customer..."
+              className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+            />
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="space-y-1">
               <label className="font-medium text-stone-700">Technician</label>
               <input
@@ -398,7 +561,7 @@ const CreateJobModal = ({ onClose, onCreated }) => {
               </datalist>
             </div>
             <div className="space-y-1">
-              <label className="font-medium text-stone-700">Estimate (₹)</label>
+              <label className="font-medium text-stone-700">Estimated Cost (₹)</label>
               <input
                 type="number"
                 min="0"
@@ -422,7 +585,20 @@ const CreateJobModal = ({ onClose, onCreated }) => {
               />
             </div>
             <div className="space-y-1">
-              <label className="font-medium text-stone-700">Expected Date</label>
+              <label className="font-medium text-stone-700">Payment Mode</label>
+              <select
+                value={form.advancePaymentMode}
+                onChange={(e) => setForm((f) => ({ ...f, advancePaymentMode: e.target.value }))}
+                className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600"
+              >
+                <option value="">Not specified</option>
+                {Object.entries(ADVANCE_PAYMENT_MODE_LABELS).map(([val, lbl]) => (
+                  <option key={val} value={val}>{lbl}</option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="font-medium text-stone-700">Expected Delivery</label>
               <input
                 type="date"
                 value={form.expectedDate}
@@ -571,7 +747,7 @@ export const RepairsPage = () => {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search REP-001, customer, IMEI..."
+              placeholder="Search REP-001, queue, customer, IMEI, S/N..."
               className="w-full pl-8 pr-3 py-1.5 text-xs border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
             />
           </div>
@@ -610,6 +786,9 @@ export const RepairsPage = () => {
                           {job.jobCode}
                         </Link>
                         <p className="text-[10.5px] text-stone-400">{formatDate(job.createdAt)}</p>
+                        {job.queueNumber && (
+                          <p className="text-[10px] font-mono text-stone-500">Q: {job.queueNumber}</p>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <p className="font-medium text-stone-900">{job.customer?.name ?? '—'}</p>

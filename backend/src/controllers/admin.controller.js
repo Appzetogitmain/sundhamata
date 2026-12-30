@@ -20,8 +20,11 @@ import * as settingsService from '../services/settings.service.js';
 import * as startupAdService from '../services/startupAd.service.js';
 import * as legalService from '../services/legal.service.js';
 import * as bannerService from '../services/banner.service.js';
+import * as ticketService from '../services/ticket.service.js';
+import * as ticketAttachmentService from '../services/ticketAttachment.service.js';
+import * as catalogImageService from '../services/catalogImage.service.js';
 import { sendCreated, sendSuccess } from '../utils/apiResponse.js';
-import { serializeSettings } from '../utils/serializers.js';
+import { serializeProduct, serializeSettings, serializeTicket } from '../utils/serializers.js';
 
 // ---- Customers ----------------------------------------------------------
 
@@ -489,4 +492,64 @@ export const createStaff = async (req, res) => {
 export const updateStaff = async (req, res) => {
   const staff = await staffService.updateStaff(req.valid.params.id, req.valid.body, req.admin);
   sendSuccess(res, { data: { staff }, message: 'Staff account updated' });
+};
+
+// ---- Helpdesk & Complaints ----------------------------------------------
+
+export const listTickets = async (req, res) => {
+  const { items, total, page, limit, stats } = await ticketService.listAdminTickets(req.valid.query);
+  sendSuccess(res, {
+    data: {
+      items: items.map((t) => serializeTicket(t, { audience: 'admin' })),
+      pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+      stats,
+    },
+  });
+};
+
+export const createTicket = async (req, res) => {
+  const ticket = await ticketService.createAdminTicket(req.admin, req.valid.body);
+  sendCreated(res, { data: { ticket: serializeTicket(ticket, { audience: 'admin' }) }, message: 'Ticket created' });
+};
+
+export const getTicket = async (req, res) => {
+  const ticket = await ticketService.getAdminTicketById(req.valid.params.id);
+  sendSuccess(res, { data: { ticket: serializeTicket(ticket, { audience: 'admin' }) } });
+};
+
+export const updateTicket = async (req, res) => {
+  const ticket = await ticketService.updateAdminTicket(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: { ticket: serializeTicket(ticket, { audience: 'admin' }) }, message: 'Ticket updated' });
+};
+
+export const addTicketMessage = async (req, res) => {
+  const ticket = await ticketService.addAdminTicketMessage(req.valid.params.id, req.valid.body, req.admin);
+  sendCreated(res, { data: { ticket: serializeTicket(ticket, { audience: 'admin' }) }, message: 'Message added' });
+};
+
+export const resolveTicket = async (req, res) => {
+  const ticket = await ticketService.resolveAdminTicket(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: { ticket: serializeTicket(ticket, { audience: 'admin' }) }, message: 'Ticket resolved' });
+};
+
+export const uploadTicketAttachment = async (req, res) => {
+  await ticketAttachmentService.addTicketAttachment({
+    ticketId: req.valid.params.id,
+    buffer: req.body,
+    filename: req.valid.query?.filename,
+  });
+  const ticket = await ticketService.getAdminTicketById(req.valid.params.id);
+  sendCreated(res, { data: { ticket: serializeTicket(ticket, { audience: 'admin' }) }, message: 'Attachment uploaded' });
+};
+
+// ---- Catalog Product Images (front / back / infographic) ----------------
+
+export const uploadCatalogProductImage = async (req, res) => {
+  const product = await catalogImageService.setCatalogImage(req.valid.params.id, req.valid.params.slot, req.body);
+  sendCreated(res, { data: { product: serializeProduct(product) }, message: 'Product image saved' });
+};
+
+export const deleteCatalogProductImage = async (req, res) => {
+  const product = await catalogImageService.removeCatalogImage(req.valid.params.id, req.valid.params.slot);
+  sendSuccess(res, { data: { product: serializeProduct(product) }, message: 'Product image removed' });
 };

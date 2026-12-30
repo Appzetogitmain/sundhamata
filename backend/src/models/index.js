@@ -15,3 +15,4 @@ export { Banner } from './Banner.js';
 export { RepairJob } from './RepairJob.js';
 export { RefurbishedPhone } from './RefurbishedPhone.js';
 export { Vendor } from './Vendor.js';
+export { Ticket } from './Ticket.js';

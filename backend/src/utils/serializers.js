@@ -1,6 +1,12 @@
 // Explicit allow-list serializers: only fields listed here ever leave the API.
 import { ROLE_LABELS } from '../config/permissions.js';
 import { THEME_COLOR_KEYS, welcomeVouchersOf } from '../models/StoreSettings.js';
+import {
+  formatTicketCode,
+  RESOLUTION_TYPE_LABELS,
+  SLA_TRACKED_STATUSES,
+  TICKET_CATEGORY_LABELS,
+} from '../models/Ticket.js';
 import { getLoyaltyTier, pointsToRupees } from './loyalty.js';
 
 /** Date → "YYYY-MM-DD" (calendar dates are stored at 00:00 UTC) */
@@ -259,7 +265,10 @@ const PUBLIC_STORE_FIELDS = [
   'storeName',
   'tagline',
   'legalName',
+  'tradeName',
   'gstin',
+  'cin',
+  'pan',
   'address',
   'city',
   'state',
@@ -326,6 +335,11 @@ export const serializeCoupon = (c, now = new Date()) => ({
   createdAt: c.createdAt,
 });
 
+const serializeCatalogSlot = (img) =>
+  img?.key
+    ? { key: img.key, path: `/catalog-images/${img.key}`, contentType: img.contentType, size: img.size, uploadedAt: img.uploadedAt }
+    : null;
+
 /** Product catalog entry (suggestions on Record Purchase, Products page) */
 export const serializeProduct = (p) => ({
   id: idOf(p),
@@ -340,5 +354,158 @@ export const serializeProduct = (p) => ({
   warrantyMonths: p.warrantyMonths ?? null,
   timesSold: p.timesSold ?? 0,
   lastSoldAt: p.lastSoldAt ?? null,
+  images: {
+    front: serializeCatalogSlot(p.images?.front),
+    back: serializeCatalogSlot(p.images?.back),
+    infographic: serializeCatalogSlot(p.images?.infographic),
+  },
   source: p.source,
 });
+
+const serializeAttachment = (a) => ({
+  key: a.key,
+  filename: a.filename,
+  contentType: a.contentType,
+  size: a.size,
+  path: `/ticket-attachments/${a.key}`,
+  uploadedAt: a.uploadedAt,
+});
+
+/**
+ * Helpdesk & Complaints ticket serializer.
+ * Internal staff notes (`isInternal: true`) are strictly omitted when audience !== 'admin'.
+ */
+export const serializeTicket = (t, { audience = 'admin' } = {}) => {
+  const isAdmin = audience === 'admin';
+  const now = Date.now();
+  const slaBreached = Boolean(
+    t.slaDueAt && SLA_TRACKED_STATUSES.includes(t.status) && new Date(t.slaDueAt).getTime() < now
+  );
+
+  const customerPopulated = isPopulated(t.customerId);
+  const assigneePopulated = isPopulated(t.assignedTo);
+  const purchasePopulated = Boolean(t.purchaseId && typeof t.purchaseId === 'object' && t.purchaseId.invoiceNumber);
+  const repairPopulated = Boolean(t.repairJobId && typeof t.repairJobId === 'object' && t.repairJobId.jobNumber);
+  const refPopulated = Boolean(
+    t.refurbishedPhoneId && typeof t.refurbishedPhoneId === 'object' && t.refurbishedPhoneId.unitCode
+  );
+
+  const visibleMessages = (t.messages ?? [])
+    .filter((m) => isAdmin || !m.isInternal)
+    .map((m) => ({
+      id: idOf(m),
+      senderType: m.senderType,
+      senderName: m.senderName ?? (m.senderType === 'staff' ? 'Support Team' : 'Customer'),
+      body: m.body,
+      ...(isAdmin ? { isInternal: Boolean(m.isInternal) } : {}),
+      attachments: (m.attachments ?? []).map(serializeAttachment),
+      createdAt: m.createdAt,
+    }));
+
+  const base = {
+    id: idOf(t),
+    ticketNumber: t.ticketNumber,
+    ticketCode: formatTicketCode(t.ticketNumber),
+    channel: t.channel,
+    category: t.category,
+    categoryLabel: TICKET_CATEGORY_LABELS[t.category] ?? t.category,
+    priority: t.priority,
+    subject: t.subject,
+    description: t.description,
+    status: t.status,
+    invoiceNumber: t.invoiceNumber ?? (purchasePopulated ? t.purchaseId.invoiceNumber : null),
+    imei: t.imei ?? null,
+    purchaseId: idOf(t.purchaseId),
+    purchase: purchasePopulated
+      ? {
+          id: idOf(t.purchaseId),
+          invoiceNumber: t.purchaseId.invoiceNumber,
+          category: t.purchaseId.category,
+          productName: t.purchaseId.product?.name ?? null,
+          imei: t.purchaseId.product?.imei ?? null,
+          purchaseDate: t.purchaseId.purchaseDate,
+          finalAmount: t.purchaseId.pricing?.finalAmount ?? null,
+          status: t.purchaseId.status,
+        }
+      : null,
+    repairJobId: idOf(t.repairJobId),
+    repairJob: repairPopulated
+      ? {
+          id: idOf(t.repairJobId),
+          jobNumber: t.repairJobId.jobNumber,
+          jobCode: `REP-${String(t.repairJobId.jobNumber).padStart(3, '0')}`,
+          status: t.repairJobId.status,
+          brand: t.repairJobId.device?.brand ?? null,
+          model: t.repairJobId.device?.model ?? null,
+          problem: t.repairJobId.issue?.problem ?? null,
+        }
+      : null,
+    refurbishedPhoneId: idOf(t.refurbishedPhoneId),
+    refurbishedPhone: refPopulated
+      ? {
+          id: idOf(t.refurbishedPhoneId),
+          unitCode: t.refurbishedPhoneId.unitCode,
+          brand: t.refurbishedPhoneId.brand,
+          model: t.refurbishedPhoneId.model,
+          grade: t.refurbishedPhoneId.grade ?? null,
+        }
+      : null,
+    slaDueAt: t.slaDueAt,
+    slaBreached,
+    firstResponseAt: t.firstResponseAt ?? null,
+    resolvedAt: t.resolvedAt ?? null,
+    closedAt: t.closedAt ?? null,
+    resolution: t.resolution?.type
+      ? {
+          type: t.resolution.type,
+          typeLabel: RESOLUTION_TYPE_LABELS[t.resolution.type] ?? t.resolution.type,
+          summary: t.resolution.summary,
+          referenceNo: t.resolution.referenceNo ?? null,
+          resolvedByName: t.resolution.resolvedByName ?? null,
+        }
+      : null,
+    feedback: t.feedback?.rating
+      ? {
+          rating: t.feedback.rating,
+          comment: t.feedback.comment ?? null,
+          submittedAt: t.feedback.submittedAt ?? null,
+        }
+      : null,
+    attachments: (t.attachments ?? []).map(serializeAttachment),
+    messages: visibleMessages,
+    statusHistory: (t.statusHistory ?? []).map((h) => ({
+      status: h.status,
+      note: h.note ?? null,
+      at: h.at,
+      byType: h.byType ?? 'staff',
+      byName: h.byName ?? null,
+    })),
+    createdAt: t.createdAt,
+    updatedAt: t.updatedAt,
+  };
+
+  if (!isAdmin) return base;
+
+  return {
+    ...base,
+    customerId: idOf(t.customerId),
+    customer: customerPopulated
+      ? {
+          id: idOf(t.customerId),
+          name: t.customerId.name,
+          mobile: t.customerId.mobile,
+          customerCode: t.customerId.customerCode,
+          email: t.customerId.email ?? null,
+          city: t.customerId.city ?? null,
+        }
+      : null,
+    assignedToId: idOf(t.assignedTo),
+    assignedTo: assigneePopulated
+      ? {
+          id: idOf(t.assignedTo),
+          name: t.assignedTo.name,
+          role: t.assignedTo.role,
+        }
+      : null,
+  };
+};

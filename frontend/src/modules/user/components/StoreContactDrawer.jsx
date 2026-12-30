@@ -1,10 +1,12 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Phone, MessageSquare, MapPin, Clock, ExternalLink } from 'lucide-react';
+import { X, Phone, MessageSquare, MapPin, Clock, ExternalLink, Headphones } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useStoreInfo, formatStoreAddress } from '../hooks/useStoreInfo';
 
 export const StoreContactDrawer = ({ isOpen, onClose }) => {
   const store = useStoreInfo();
+  const navigate = useNavigate();
   if (!isOpen) return null;
 
   return (
@@ -67,6 +69,19 @@ export const StoreContactDrawer = ({ isOpen, onClose }) => {
                 <span>WhatsApp</span>
               </a>
             </div>
+
+            {/* Helpdesk / Raise a Complaint */}
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                navigate('/support');
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition-colors shadow-2xs active:scale-[0.98] cursor-pointer"
+            >
+              <Headphones className="w-3.5 h-3.5" />
+              <span>Raise a Complaint / Track Tickets</span>
+            </button>
 
             {/* Address Card */}
             <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">

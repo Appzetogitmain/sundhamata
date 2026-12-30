@@ -1,328 +1,311 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate, useOutletContext } from 'react-router-dom';
-import { motion } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
 import {
-  ShoppingBag,
-  ArrowRight,
+  ArrowLeftRight,
+  Award,
+  BadgeCheck,
   ChevronRight,
-  PhoneCall,
-  Sparkles,
-  TicketPercent,
-  MessageSquareText,
-  Smartphone,
   Headphones,
+  RefreshCcw,
+  Repeat2,
+  Search,
+  ShieldCheck,
+  ShoppingBag,
+  Smartphone,
+  Tag,
   Wrench,
+  BadgePercent,
 } from 'lucide-react';
-import { Header } from '../components/Header';
-import { PurchaseCard } from '../components/PurchaseCard';
-import { WarrantyBadge } from '../components/WarrantyBadge';
-import { HomeSkeleton } from '../components/SkeletonLoader';
-import { ErrorState } from '../components/ErrorState';
 import { useAuth } from '../context/AuthContext';
 import { VerifiedTick } from '../../../components/CustomerAvatar';
+import { BannerCarousel } from '../components/BannerCarousel';
+import { bannerService } from '../../../services/bannerService';
 import { purchaseService } from '../../../services/purchaseService';
 import { loyaltyService } from '../../../services/loyaltyService';
-import { offerService } from '../../../services/offerService';
-import { bannerService } from '../../../services/bannerService';
-import { BannerCarousel } from '../components/BannerCarousel';
 import { formatINR, formatDate } from '../../../utils/formatters';
 
-// Shortcuts into Make an Inquiry with the type already picked
-const INQUIRY_SHORTCUTS = [
-  { key: 'mobile', label: 'Mobile', icon: Smartphone },
-  { key: 'accessories', label: 'Accessories', icon: Headphones },
-  { key: 'service', label: 'Service', icon: Wrench },
+const HERO_SLIDES = [
+  {
+    id: 'refurbished',
+    title: 'Certified\nRefurbished Phones',
+    subtitle: 'Top Brands | Tested | Warranty',
+    badges: [
+      { icon: ShieldCheck, label: 'Quality\nTested' },
+      { icon: BadgeCheck, label: 'Warranty\nIncluded' },
+      { icon: BadgePercent, label: 'Best\nPrice' },
+    ],
+    route: '/inquiry?type=mobile&condition=refurbished',
+    gradient: 'from-[#8E1B1B] via-[#B4232C] to-[#D94F5C]',
+  },
+  {
+    id: 'new-mobiles',
+    title: 'Latest 5G\nSmartphones',
+    subtitle: 'Easy EMI | Genuine GST Bill',
+    badges: [
+      { icon: ShieldCheck, label: '100%\nGenuine' },
+      { icon: BadgeCheck, label: 'Brand\nWarranty' },
+      { icon: BadgePercent, label: 'No-Cost\nEMI' },
+    ],
+    route: '/inquiry?type=mobile',
+    gradient: 'from-[#9A3412] via-[#C2410C] to-[#EA580C]',
+  },
+  {
+    id: 'offers',
+    title: 'Exclusive Store\nOffers & Coupons',
+    subtitle: 'Scratch Cards | Loyalty Points',
+    badges: [
+      { icon: ShieldCheck, label: 'Instant\nRewards' },
+      { icon: BadgeCheck, label: 'Extra\nCashback' },
+      { icon: BadgePercent, label: 'Festival\nDeals' },
+    ],
+    route: '/coupons',
+    gradient: 'from-[#7C2D12] via-[#9A3412] to-[#C2410C]',
+  },
+];
+
+const QUICK_CATEGORIES = [
+  { id: 'new-mobiles', label: 'New Mobiles', icon: Smartphone, path: '/inquiry?type=mobile' },
+  {
+    id: 'refurbished',
+    label: 'Refurbished\nPhones',
+    icon: RefreshCcw,
+    path: '/inquiry?type=mobile&condition=refurbished',
+  },
+  { id: 'accessories', label: 'Accessories', icon: Headphones, path: '/inquiry?type=accessories' },
+  { id: 'repair', label: 'Repair &\nService', icon: Wrench, path: '/inquiry?type=service' },
+  { id: 'exchange', label: 'Exchange /\nBuyback', icon: Repeat2, path: '/inquiry?type=mobile&mode=exchange' },
+  { id: 'offers', label: 'Offers &\nCoupons', icon: Tag, path: '/coupons' },
+  { id: 'loyalty', label: 'Loyalty\nPoints', icon: Award, path: '/loyalty' },
+  { id: 'purchases', label: 'My Purchases', icon: ShoppingBag, path: '/purchases' },
 ];
 
 export const HomePage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { onOpenStoreInfo } = useOutletContext() || {};
 
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [summary, setSummary] = useState(null);
-  const [recentPurchases, setRecentPurchases] = useState([]);
-  const [loyaltySummary, setLoyaltySummary] = useState(null);
-  // Store offers waiting to be scratched (Admin → Coupons); never blocks the page
-  const [newOffers, setNewOffers] = useState([]);
-  // Promotional banners (Admin → Banners); never blocks the page
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeSlide, setActiveSlide] = useState(0);
   const [banners, setBanners] = useState([]);
-
-  const loadHomeData = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [sum, recents, loySum] = await Promise.all([
-        purchaseService.getPurchaseSummary(),
-        purchaseService.getRecentPurchases(4),
-        loyaltyService.getSummary(),
-      ]);
-      setSummary(sum);
-      setRecentPurchases(recents);
-      setLoyaltySummary(loySum);
-    } catch (err) {
-      setError(err.message || 'Failed to load purchase records.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const [latestPurchase, setLatestPurchase] = useState(null);
+  const [pointsBalance, setPointsBalance] = useState(null);
 
   useEffect(() => {
-    loadHomeData();
-    offerService
-      .getOffers()
-      .then((data) => setNewOffers(data.offers.filter((o) => o.status === 'ready')))
+    bannerService.getLive().then(setBanners).catch(() => {});
+    purchaseService
+      .getPurchaseSummary()
+      .then((sum) => setLatestPurchase(sum?.latestPurchase ?? null))
       .catch(() => {});
-    bannerService
-      .getLive()
-      .then(setBanners)
+    loyaltyService
+      .getSummary()
+      .then((sum) => setPointsBalance(sum?.currentBalance ?? null))
       .catch(() => {});
+  }, []);
+
+  // Auto-advance the hero slider
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 4500);
+    return () => clearInterval(timer);
   }, []);
 
   const topBanners = banners.filter((b) => b.placement === 'top');
   const middleBanners = banners.filter((b) => b.placement === 'middle');
+  const displayName = user?.name || 'Customer';
+  const slide = HERO_SLIDES[activeSlide];
 
-  const customerFirstName = user?.name ? user.name.split(' ')[0] : '';
-  const latestPurchase = summary?.latestPurchase;
-  // Exclude latest purchase from recent list below so it is never duplicated on screen
-  const previousPurchases = recentPurchases.filter(
-    (p) => p.id !== latestPurchase?.id
-  );
+  const handleSearch = (e) => {
+    e.preventDefault();
+    const q = searchQuery.trim();
+    navigate(q ? `/inquiry?q=${encodeURIComponent(q)}` : '/inquiry');
+  };
 
   return (
-    <div className="flex-1 flex flex-col">
-      {/* Top Header */}
-      <Header onOpenStoreInfo={onOpenStoreInfo} />
+    <div className="flex-1 flex flex-col bg-[#FFFBF7] w-full min-w-0 max-w-full overflow-x-hidden">
+      {/* Top Orange Accent Bar */}
+      <div className="h-1 w-full bg-gradient-to-r from-[#EA580C] via-[#F97316] to-[#C2410C] shrink-0" />
 
-      <div className="p-3.5 sm:p-4 space-y-3">
-        {loading ? (
-          <HomeSkeleton />
-        ) : error ? (
-          <ErrorState
-            title="Unable to load purchases"
-            description={error}
-            onRetry={loadHomeData}
+      <div className="px-4 pt-4 pb-5 space-y-4 w-full min-w-0">
+        {/* Greeting Header */}
+        <header className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-[20px] font-extrabold text-stone-900 tracking-tight leading-tight flex items-center gap-1.5 truncate">
+              <span className="truncate">Hi {displayName}</span>
+              <span aria-hidden="true" className="shrink-0">👋</span>
+              {user?.isVerified && <VerifiedTick className="w-4.5 h-4.5 shrink-0" />}
+            </h1>
+            <p className="text-[12.5px] font-medium text-stone-600 mt-0.5 truncate">
+              Welcome to Sundhamata Mobile
+            </p>
+          </div>
+        </header>
+
+        {/* Rounded Search Bar */}
+        <form onSubmit={handleSearch} className="relative w-full min-w-0">
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search Mobile, Accessories, Refurbished..."
+            className="w-full min-w-0 box-border bg-white border border-stone-200 rounded-full pl-4 pr-11 py-2.5 text-[12.5px] text-stone-800 placeholder:text-stone-400 shadow-[0_1px_3px_rgba(0,0,0,0.03)] focus:outline-hidden focus:border-[#EA580C]"
           />
+          <button
+            type="submit"
+            aria-label="Search"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#9A3412] hover:text-[#EA580C] p-1 cursor-pointer"
+          >
+            <Search className="w-4.5 h-4.5 stroke-[2.2]" />
+          </button>
+        </form>
+
+        {/* Hero Banner Carousel (uses admin top banners if configured, else Reference Hero) */}
+        {topBanners.length > 0 ? (
+          <BannerCarousel banners={topBanners} />
         ) : (
-          <>
-            {/* Greeting */}
-            <div className="pt-0.5">
-              <h1 className="text-xl font-black text-ink-900 tracking-tight flex items-center gap-1.5">
-                Hello, {customerFirstName}
-                {user?.isVerified && <VerifiedTick className="w-5 h-5" />}
-              </h1>
-            </div>
-
-            {/* Offer banners (top slot) */}
-            <BannerCarousel banners={topBanners} />
-
-            {/* Quick 2-Column Overview (Purchases & Points) */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                onClick={() => navigate('/purchases')}
-                className="bg-white rounded-xl p-3 border border-stone-200/90 shadow-[0_1px_2px_rgba(15,32,66,0.03)] hover:border-stone-300 transition-all text-left cursor-pointer flex items-center justify-between group"
-              >
-                <div>
-                  <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">
-                    Purchases
-                  </span>
-                  <span className="text-lg font-extrabold text-ink-900 font-mono tabular-nums leading-tight mt-0.5 block">
-                    {summary?.totalPurchases || 0}
-                  </span>
-                </div>
-                <div className="w-8 h-8 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center shrink-0">
-                  <ShoppingBag className="w-4 h-4" />
-                </div>
-              </button>
-
-              <button
-                onClick={() => navigate('/loyalty')}
-                className="bg-white rounded-xl p-3 border border-stone-200/90 shadow-[0_1px_2px_rgba(15,32,66,0.03)] hover:border-stone-300 transition-all text-left cursor-pointer flex items-center justify-between group"
-              >
-                <div>
-                  <span className="text-[10px] font-bold text-stone-400 uppercase tracking-wider block">
-                    Points
-                  </span>
-                  <span className="text-lg font-extrabold text-ink-900 font-mono tabular-nums leading-tight mt-0.5 block">
-                    {loyaltySummary?.currentBalance?.toLocaleString('en-IN') || 0}
-                  </span>
-                </div>
-                <div className="w-8 h-8 rounded-lg bg-amber-50 text-[#D97706] flex items-center justify-center shrink-0">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-              </button>
-            </div>
-
-            {/* New store offers: scratch to claim on My Coupons */}
-            {newOffers.length > 0 && (
-              <button
-                onClick={() => navigate('/coupons')}
-                className="w-full rounded-xl bg-ink-900 text-white p-3 flex items-center gap-3 text-left cursor-pointer relative overflow-hidden group"
-              >
-                <span className="absolute -right-6 -top-10 w-28 h-28 rounded-full bg-brand-500/40 blur-2xl" aria-hidden="true" />
-                <span className="relative w-9 h-9 rounded-lg bg-gradient-to-br from-amber-300 to-brand-500 text-ink-900 flex items-center justify-center shrink-0">
-                  <TicketPercent className="w-4.5 h-4.5" />
-                </span>
-                <span className="relative flex-1 min-w-0">
-                  <span className="block text-[13px] font-black leading-tight truncate">
-                    {newOffers.length === 1 ? newOffers[0].customTitle || newOffers[0].title : `${newOffers.length} new offers for you`}
-                  </span>
-                  <span className="block text-[11px] text-white/70 mt-0.5">Scratch to claim your coupon</span>
-                </span>
-                <ChevronRight className="relative w-4 h-4 text-white/70 group-hover:translate-x-0.5 transition-transform" />
-              </button>
-            )}
-
-            {/* Make an Inquiry (same form as Profile → Make an Inquiry) */}
-            <section className="bg-white rounded-xl p-3 border border-stone-200/90 shadow-[0_1px_2px_rgba(15,32,66,0.03)] space-y-2.5">
-              <button
-                onClick={() => navigate('/inquiry')}
-                className="w-full flex items-center gap-2.5 text-left cursor-pointer group"
-              >
-                <span className="w-8 h-8 rounded-lg bg-brand-50 text-brand-600 flex items-center justify-center shrink-0">
-                  <MessageSquareText className="w-4 h-4" />
-                </span>
-                <span className="flex-1 min-w-0">
-                  <span className="block text-[13px] font-black text-ink-900 leading-tight">Looking for something?</span>
-                  <span className="block text-[11px] text-stone-500 mt-0.5">Send an inquiry with your budget, we'll call you</span>
-                </span>
-                <ChevronRight className="w-4 h-4 text-stone-400 group-hover:translate-x-0.5 transition-transform" />
-              </button>
-              <div className="grid grid-cols-3 gap-2">
-                {INQUIRY_SHORTCUTS.map(({ key, label, icon: Icon }) => (
-                  <button
-                    key={key}
-                    onClick={() => navigate(`/inquiry?type=${key}`)}
-                    className="rounded-lg border border-stone-200 hover:border-brand-300 hover:bg-brand-50/50 py-2 flex flex-col items-center gap-1 transition-colors cursor-pointer"
-                  >
-                    <Icon className="w-4 h-4 text-brand-600" />
-                    <span className="text-[11px] font-bold text-stone-800">{label}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            {/* Offer banners (middle slot) */}
-            <BannerCarousel banners={middleBanners} />
-
-            {/* Latest Purchase Highlight */}
-            {latestPurchase && (
-              <section className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                    Latest Purchase
-                  </h2>
-                </div>
-
-                <div className="bg-ink-900 text-white rounded-xl p-3.5 border border-ink-700 shadow-[0_1px_4px_rgba(15,32,66,0.08)]">
-                  <div className="flex flex-col gap-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex-1 min-w-0">
-                        <h3 className="text-[14.5px] font-extrabold text-white tracking-tight leading-snug truncate">
-                          {latestPurchase.product.name}
-                        </h3>
-                        <p className="text-[11.5px] text-stone-300 mt-0.5 font-medium truncate">
-                          {[latestPurchase.product.variant, latestPurchase.product.color].filter(Boolean).join(' • ')}
-                        </p>
-                      </div>
-
-                      <div className="shrink-0">
-                        <WarrantyBadge purchase={latestPurchase} size="sm" />
-                      </div>
-                    </div>
-
-                    {/* Date and Amount */}
-                    <div className="pt-2 border-t border-white/10 flex items-center justify-between">
-                      <span className="text-xs text-stone-200 font-medium">
-                        {latestPurchase.formattedDate || formatDate(latestPurchase.purchaseDate)}
-                      </span>
-
-                      <span className="text-[15px] font-extrabold text-white font-mono tabular-nums">
-                        {formatINR(latestPurchase.amount)}
-                      </span>
-                    </div>
-
-                    {/* View Details Button */}
-                    <button
-                      onClick={() => navigate(`/purchases/${latestPurchase.id}`)}
-                      className="mt-0.5 w-full py-2 px-3 rounded-lg bg-white hover:bg-stone-100 text-ink-900 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors active:scale-[0.98] cursor-pointer"
-                    >
-                      <span>View Details</span>
-                      <ArrowRight className="w-3.5 h-3.5 text-brand-600" />
-                    </button>
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* Previous Purchases List (No duplication with Latest Purchase) */}
-            {previousPurchases.length > 0 && (
-              <section className="space-y-1.5 pt-0.5">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
-                    Previous Purchases
-                  </h2>
-                  <button
-                    onClick={() => navigate('/purchases')}
-                    className="text-[11px] font-bold text-brand-700 hover:text-brand-900 transition-colors inline-flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <span>View All</span>
-                    <ChevronRight className="w-3 h-3" />
-                  </button>
-                </div>
-
-                <div className="space-y-2">
-                  {previousPurchases.slice(0, 2).map((purchase) => (
-                    <PurchaseCard key={purchase.id} purchase={purchase} />
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Zero Purchases State for Newly Registered Customers */}
-            {!latestPurchase && previousPurchases.length === 0 && (
-              <div className="bg-white rounded-xl p-4 border border-stone-200/90 shadow-[0_1px_2px_rgba(15,32,66,0.03)] text-center space-y-2">
-                <div className="w-10 h-10 rounded-xl bg-brand-50 text-brand-600 mx-auto flex items-center justify-center">
-                  <ShoppingBag className="w-5 h-5" />
-                </div>
-                <div className="space-y-0.5">
-                  <h3 className="text-sm font-bold text-stone-900">
-                    No purchases recorded yet
-                  </h3>
-                  <p className="text-xs text-stone-500 font-normal max-w-xs mx-auto">
-                    Your device purchases and warranty invoices will appear here once billed at our store.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Need Help? Store Contact */}
-            <section className="pt-0.5">
-              <div
-                onClick={onOpenStoreInfo}
-                className="bg-white rounded-xl p-2.5 px-3 border border-stone-200/90 shadow-[0_1px_2px_rgba(15,32,66,0.03)] flex items-center justify-between cursor-pointer hover:border-stone-300 transition-all group"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-700 shrink-0">
-                    <PhoneCall className="w-3.5 h-3.5" />
-                  </div>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => navigate(slide.route)}
+              className={`w-full text-left rounded-2xl bg-gradient-to-br ${slide.gradient} p-4 text-white shadow-[0_6px_18px_rgba(142,27,27,0.22)] relative overflow-hidden cursor-pointer active:scale-[0.99] transition-transform`}
+            >
+              {/* Soft decorative glow */}
+              <span className="absolute -right-8 -top-8 w-36 h-36 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+              <div className="relative flex items-center justify-between gap-2">
+                <div className="flex-1 min-w-0 space-y-2">
                   <div>
-                    <h3 className="text-[11.5px] font-bold text-stone-900 group-hover:text-brand-700 transition-colors leading-tight">
-                      Need help with your purchase?
-                    </h3>
-                    <p className="text-[10px] text-stone-500 mt-0.5 font-normal">
-                      Contact Sundhamata Mobile store team
+                    <h2 className="text-[19px] font-extrabold leading-[1.15] whitespace-pre-line tracking-tight">
+                      {slide.title}
+                    </h2>
+                    <p className="text-[11px] font-medium text-white/90 mt-1">
+                      {slide.subtitle}
                     </p>
                   </div>
+
+                  {/* 3 Trust Badge Cards */}
+                  <div className="grid grid-cols-3 gap-1.5 pt-1 max-w-[215px]">
+                    {slide.badges.map(({ icon: Icon, label }) => (
+                      <div
+                        key={label}
+                        className="bg-white rounded-lg py-1.5 px-1 text-center shadow-2xs flex flex-col items-center justify-center gap-0.5"
+                      >
+                        <Icon className="w-3.5 h-3.5 text-[#C2410C]" />
+                        <span className="text-[8.5px] font-bold text-stone-800 leading-[1.1] whitespace-pre-line">
+                          {label}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
 
-                <span className="w-6 h-6 rounded-full bg-stone-50 group-hover:bg-stone-100 flex items-center justify-center text-stone-400 transition-colors shrink-0">
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </span>
+                {/* Stylized Dual Phone Graphic */}
+                <div className="relative w-[96px] h-[118px] shrink-0 select-none" aria-hidden="true">
+                  {/* Back phone */}
+                  <div className="absolute left-0 top-2 w-[54px] h-[106px] rounded-[12px] bg-[#3B3048] border border-white/25 shadow-lg p-1.5">
+                    <div className="w-6 h-6 rounded-md bg-black/40 grid grid-cols-2 gap-0.5 p-0.5">
+                      <span className="rounded-full bg-stone-700 border border-white/20" />
+                      <span className="rounded-full bg-stone-700 border border-white/20" />
+                      <span className="rounded-full bg-stone-700 border border-white/20" />
+                    </div>
+                  </div>
+                  {/* Front phone */}
+                  <div className="absolute right-0 top-1 w-[58px] h-[112px] rounded-[12px] bg-stone-950 border-2 border-stone-300/70 shadow-xl p-0.5 overflow-hidden">
+                    <div className="w-full h-full rounded-[9px] bg-gradient-to-b from-[#6D28D9] via-[#E879F9] to-[#0F172A] relative flex flex-col items-center">
+                      <span className="mt-1.5 w-5 h-1.5 rounded-full bg-black/80" />
+                      <span className="mt-auto mb-3 w-8 h-8 rounded-full border border-white/30 bg-white/10 blur-[1px]" />
+                    </div>
+                  </div>
+                </div>
               </div>
-            </section>
-          </>
+            </button>
+
+            {/* Pagination Dots */}
+            <div className="flex items-center justify-center gap-1.5" role="tablist" aria-label="Hero slides">
+              {HERO_SLIDES.map((s, idx) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={idx === activeSlide}
+                  aria-label={`Slide ${idx + 1}`}
+                  onClick={() => setActiveSlide(idx)}
+                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                    idx === activeSlide ? 'w-4 bg-[#EA580C]' : 'w-1.5 bg-stone-300'
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* 2x4 Quick Category Grid */}
+        <section className="grid grid-cols-4 gap-2.5">
+          {QUICK_CATEGORIES.map(({ id, label, icon: Icon, path }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => navigate(path)}
+              className="rounded-2xl px-1.5 pt-3 pb-2.5 flex flex-col items-center justify-start gap-1.5 text-center transition-all active:scale-[0.97] active:bg-[#FFF3E8] active:border-[#EA580C]/80 cursor-pointer h-[92px] bg-white border border-stone-100 shadow-[0_1px_4px_rgba(15,32,66,0.05)] hover:border-orange-200"
+            >
+              <Icon className="w-5.5 h-5.5 shrink-0 stroke-[1.75] text-stone-700" />
+              <span className="text-[10.5px] font-bold leading-[1.15] whitespace-pre-line text-stone-800">
+                {label}
+              </span>
+              {id === 'loyalty' && pointsBalance !== null && (
+                <span className="mt-auto text-[8.5px] font-mono font-bold text-[#C2410C] bg-orange-50 px-1.5 py-0.5 rounded-full leading-none">
+                  {pointsBalance.toLocaleString('en-IN')} pts
+                </span>
+              )}
+            </button>
+          ))}
+        </section>
+
+        {/* Exchange Your Old Phone Banner */}
+        <button
+          type="button"
+          onClick={() => navigate('/inquiry?type=mobile&mode=exchange')}
+          className="w-full text-left rounded-2xl bg-gradient-to-r from-[#FFEAD5] via-[#FFDAB8] to-[#FFC999] px-4 py-3 flex items-center justify-between gap-2 shadow-[0_2px_10px_rgba(234,88,12,0.08)] overflow-hidden cursor-pointer active:scale-[0.99] transition-transform"
+        >
+          <div className="flex-1 min-w-0">
+            <h3 className="text-[14.5px] font-extrabold text-stone-900 leading-snug">
+              Exchange Your Old Phone
+              <br />
+              &amp; Get Best Value
+            </h3>
+          </div>
+
+          <div className="relative flex items-center gap-1 shrink-0" aria-hidden="true">
+            <div className="w-8 h-14 rounded-lg bg-stone-900 border border-stone-700 shadow-md" />
+            <div className="w-6 h-6 rounded-full bg-white text-[#EA580C] flex items-center justify-center shadow-sm -mx-2 z-10">
+              <ArrowLeftRight className="w-3.5 h-3.5 stroke-[2.5]" />
+            </div>
+            <div className="w-8 h-14 rounded-lg bg-gradient-to-b from-indigo-500 via-sky-400 to-purple-600 border-2 border-stone-900 shadow-md" />
+          </div>
+        </button>
+
+        {/* Admin Middle Banners (if any configured) */}
+        {middleBanners.length > 0 && <BannerCarousel banners={middleBanners} />}
+
+        {/* Compact Latest Purchase Strip (keeps existing purchase visibility without clutter) */}
+        {latestPurchase && (
+          <button
+            type="button"
+            onClick={() => navigate(`/purchases/${latestPurchase.id}`)}
+            className="w-full bg-white rounded-2xl p-3 border border-stone-200/80 shadow-2xs flex items-center justify-between gap-3 text-left cursor-pointer hover:border-orange-200"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-orange-50 text-[#C2410C] flex items-center justify-center shrink-0">
+                <ShoppingBag className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-stone-400">Latest Purchase</p>
+                <p className="text-xs font-bold text-stone-900 truncate">{latestPurchase.product?.name}</p>
+                <p className="text-[10.5px] text-stone-500">
+                  {latestPurchase.formattedDate || formatDate(latestPurchase.purchaseDate)} · {formatINR(latestPurchase.amount)}
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-stone-400 shrink-0" />
+          </button>
         )}
       </div>
     </div>

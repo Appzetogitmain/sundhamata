@@ -1,8 +1,37 @@
 import { z } from 'zod';
-import { PART_SOURCES, PART_STATUSES, REPAIR_DEVICES, REPAIR_STATUSES } from '../models/RepairJob.js';
-import { objectIdSchema, optionalTextSchema, paginationSchema, searchSchema } from './common.js';
+import {
+  ADVANCE_PAYMENT_MODES,
+  DATA_BACKUP_STATUSES,
+  PART_SOURCES,
+  PART_STATUSES,
+  REPAIR_DEVICES,
+  REPAIR_STATUSES,
+  REPAIR_SUBMITTED_BY,
+  REPAIR_TYPES,
+} from '../models/RepairJob.js';
+import {
+  objectIdSchema,
+  optionalEmailSchema,
+  optionalTextSchema,
+  paginationSchema,
+  searchSchema,
+} from './common.js';
 
 const MAX_AMOUNT = 1_000_000;
+
+const optionalPhone = z.preprocess(
+  (v) => (typeof v === 'string' ? v.trim() || null : v ?? null),
+  z
+    .string()
+    .regex(/^\+?[\d\s-]{8,20}$/, 'Enter a valid phone number')
+    .nullable()
+);
+
+const optionalEnum = (values, label) =>
+  z.preprocess(
+    (v) => (v === '' || v === undefined ? null : v),
+    z.enum(values, { error: `${label} must be one of: ${values.join(', ')}` }).nullable()
+  );
 
 const money = (label) =>
   z.coerce
@@ -57,6 +86,7 @@ const deviceSchema = z.strictObject({
   imei: imeiSchema.optional(),
   serialNumber: optionalTextSchema(30).optional(),
   color: optionalTextSchema(40).optional(),
+  purchaseDate: optionalDate.optional(),
   condition: optionalTextSchema(250).optional(),
   passcodeNote: optionalTextSchema(60).optional(),
   accessories: z.array(z.string().trim().min(1).max(40)).max(15).default([]),
@@ -69,6 +99,7 @@ const devicePatchSchema = z.strictObject({
   imei: imeiSchema.optional(),
   serialNumber: optionalTextSchema(30).optional(),
   color: optionalTextSchema(40).optional(),
+  purchaseDate: optionalDate.optional(),
   condition: optionalTextSchema(250).optional(),
   passcodeNote: optionalTextSchema(60).optional(),
   accessories: z.array(z.string().trim().min(1).max(40)).max(15).optional(),
@@ -76,6 +107,15 @@ const devicePatchSchema = z.strictObject({
 
 export const createRepairJobSchema = z.strictObject({
   customerId: objectIdSchema,
+  queueNumber: optionalTextSchema(30).optional(),
+  branch: optionalTextSchema(80).optional(),
+  alternateMobile: optionalPhone.optional(),
+  contactEmail: optionalEmailSchema.optional(),
+  submittedBy: z.enum(REPAIR_SUBMITTED_BY).default('customer').optional(),
+  idReference: optionalTextSchema(80).optional(),
+  repairType: z.enum(REPAIR_TYPES).default('repair').optional(),
+  dataBackup: optionalEnum(DATA_BACKUP_STATUSES, 'Data backup').optional(),
+  advancePaymentMode: optionalEnum(ADVANCE_PAYMENT_MODES, 'Payment mode').optional(),
   device: deviceSchema,
   issue: z.strictObject({
     problem: z.string({ error: 'Problem description is required' }).trim().min(2, 'Describe the problem').max(200),
@@ -97,6 +137,15 @@ export const createRepairJobSchema = z.strictObject({
 
 export const updateRepairJobSchema = z
   .strictObject({
+    queueNumber: optionalTextSchema(30).optional(),
+    branch: optionalTextSchema(80).optional(),
+    alternateMobile: optionalPhone.optional(),
+    contactEmail: optionalEmailSchema.optional(),
+    submittedBy: z.enum(REPAIR_SUBMITTED_BY).optional(),
+    idReference: optionalTextSchema(80).optional(),
+    repairType: z.enum(REPAIR_TYPES).optional(),
+    dataBackup: optionalEnum(DATA_BACKUP_STATUSES, 'Data backup').optional(),
+    advancePaymentMode: optionalEnum(ADVANCE_PAYMENT_MODES, 'Payment mode').optional(),
     device: devicePatchSchema.optional(),
     issue: z
       .strictObject({

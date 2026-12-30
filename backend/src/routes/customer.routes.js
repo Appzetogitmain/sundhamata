@@ -2,13 +2,19 @@ import { Router } from 'express';
 import { z } from 'zod';
 import * as customer from '../controllers/customer.controller.js';
 import { requireCustomerAuth } from '../middleware/auth.js';
-import { rawImageUpload } from '../middleware/uploads.js';
+import { rawBillUpload, rawImageUpload } from '../middleware/uploads.js';
 import { validate } from '../middleware/validate.js';
 import { idParamsSchema } from '../validators/common.js';
 import { fcmTokenSchema, updateMyProfileSchema } from '../validators/customer.validators.js';
 import { createInquirySchema } from '../validators/inquiry.validators.js';
 import { listTransactionsQuerySchema } from '../validators/loyalty.validators.js';
 import { customerPurchasesQuerySchema } from '../validators/purchase.validators.js';
+import {
+  addTicketMessageSchema,
+  customerCreateTicketSchema,
+  customerListTicketsQuerySchema,
+  ticketFeedbackSchema,
+} from '../validators/ticket.validators.js';
 
 // Customers may not filter by another customerId: the controller always scopes to req.customer.
 const ownTransactionsQuerySchema = listTransactionsQuerySchema.omit({ customerId: true });
@@ -74,6 +80,32 @@ export const createCustomerRouter = () => {
   // Repair tracking (customer's own job cards)
   router.get('/repairs', customer.listMyRepairs);
   router.get('/repairs/:id', validate({ params: idParamsSchema }), customer.getMyRepair);
+
+  // Helpdesk & Complaints (customer's own tickets)
+  router.get('/tickets', validate({ query: customerListTicketsQuerySchema }), customer.listMyTickets);
+  router.post('/tickets', validate({ body: customerCreateTicketSchema }), customer.createMyTicket);
+  router.get('/tickets/:id', validate({ params: idParamsSchema }), customer.getMyTicket);
+  router.post(
+    '/tickets/:id/messages',
+    validate({ params: idParamsSchema, body: addTicketMessageSchema.omit({ isInternal: true }) }),
+    customer.addMyTicketMessage
+  );
+  router.post(
+    '/tickets/:id/attachments',
+    validate({ params: idParamsSchema, query: z.object({ filename: z.string().trim().max(255).optional() }) }),
+    rawBillUpload,
+    customer.uploadMyTicketAttachment
+  );
+  router.post(
+    '/tickets/:id/reopen',
+    validate({ params: idParamsSchema, body: z.object({ note: z.string().trim().max(300).optional() }).optional() }),
+    customer.reopenMyTicket
+  );
+  router.post(
+    '/tickets/:id/feedback',
+    validate({ params: idParamsSchema, body: ticketFeedbackSchema }),
+    customer.submitMyTicketFeedback
+  );
 
   return router;
 };
