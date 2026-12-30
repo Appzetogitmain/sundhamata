@@ -34,6 +34,20 @@ const inquirySchema = new mongoose.Schema(
       ),
       default: null,
     },
+    // Present on mobile exchange / trade-in inquiries
+    exchange: {
+      type: new mongoose.Schema(
+        {
+          oldBrandModel: { type: String, trim: true, required: true },
+          oldStorage: { type: String, trim: true, default: null },
+          oldCondition: { type: String, trim: true, required: true },
+          oldImei: { type: String, trim: true, default: null },
+          expectedValue: { type: Number, min: 0, default: null },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
     // Accessories inquiries only: answers to the step-by-step questions
     accessories: {
       type: new mongoose.Schema(

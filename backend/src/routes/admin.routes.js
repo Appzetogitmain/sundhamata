@@ -227,6 +227,7 @@ export const createAdminRouter = () => {
 
   // Inquiries sent by customers from the app
   router.get('/inquiries', can(P.CUSTOMERS_READ), validate({ query: listInquiriesQuerySchema }), admin.listInquiries);
+  router.get('/inquiries/:id', can(P.CUSTOMERS_READ), validate({ params: idParamsSchema }), admin.getInquiry);
   router.patch(
     '/inquiries/:id',
     can(P.CUSTOMERS_WRITE),

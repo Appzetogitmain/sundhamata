@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   PART_SOURCES,
   PART_STATUSES,
+  PAYOUT_MODES,
   REFURBISHED_GRADES,
   REFURBISHED_SOURCES,
   REFURBISHED_STATUSES,
@@ -60,6 +61,13 @@ const sourceSchema = z.strictObject({
   sellerMobile: optionalTextSchema(20).optional(),
   buyDate: optionalDate.optional(),
   referenceNote: optionalTextSchema(200).optional(),
+  payoutMode: z
+    .preprocess(
+      (v) => (v === '' || v === undefined ? null : v),
+      z.enum(PAYOUT_MODES, { error: `Payout mode must be one of: ${PAYOUT_MODES.join(', ')}` }).nullable()
+    )
+    .optional(),
+  exchangeIdProofNote: optionalTextSchema(200).optional(),
 });
 
 export const createRefurbishedSchema = z.strictObject({
@@ -122,4 +130,5 @@ export const listRefurbishedQuerySchema = z.object({
   search: searchSchema,
   status: z.enum(['all', ...REFURBISHED_STATUSES]).default('all'),
   grade: z.enum(['all', ...REFURBISHED_GRADES]).default('all'),
+  source: z.enum(['all', ...REFURBISHED_SOURCES]).default('all'),
 });

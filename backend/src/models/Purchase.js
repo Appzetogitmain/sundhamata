@@ -170,7 +170,7 @@ const purchaseSchema = new mongoose.Schema(
       default: null,
     },
 
-    // Linked refurbished phone unit when sold through Refurbished Phones
+    // Linked refurbished phone unit when sold through Refurbished Phones (resale OUT)
     refurbishedPhoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'RefurbishedPhone', default: null },
     refurbished: {
       type: new mongoose.Schema(
@@ -178,6 +178,29 @@ const purchaseSchema = new mongoose.Schema(
           unitCode: { type: String, required: true, trim: true },
           grade: { type: String, trim: true, default: null },
           batteryHealth: { type: Number, min: 0, max: 100, default: null },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+
+    // Linked old phone traded IN during an Exchange sale (separate from resale refurbishedPhoneId)
+    exchangeRefurbishedPhoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'RefurbishedPhone', default: null },
+    exchange: {
+      type: new mongoose.Schema(
+        {
+          refurbishedPhoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'RefurbishedPhone', required: true },
+          unitCode: { type: String, required: true, trim: true },
+          brand: { type: String, required: true, trim: true, maxlength: 40 },
+          model: { type: String, required: true, trim: true, maxlength: 80 },
+          variant: { type: String, trim: true, maxlength: 80, default: null },
+          color: { type: String, trim: true, maxlength: 40, default: null },
+          imei: { type: String, required: true, match: /^\d{15}$/ },
+          grade: { type: String, trim: true, default: null },
+          batteryHealth: { type: Number, min: 0, max: 100, default: null },
+          conditionNotes: { type: String, trim: true, maxlength: 500, default: null },
+          exchangeValue: { type: Number, required: true, min: 0 },
+          netPayable: { type: Number, required: true, min: 0 },
         },
         { _id: false }
       ),
@@ -203,5 +226,6 @@ purchaseSchema.index({ 'product.imei': 1 }, { sparse: true });
 purchaseSchema.index({ 'productImage.key': 1 }, { sparse: true });
 purchaseSchema.index({ repairJobId: 1 }, { sparse: true });
 purchaseSchema.index({ refurbishedPhoneId: 1 }, { sparse: true });
+purchaseSchema.index({ exchangeRefurbishedPhoneId: 1 }, { sparse: true });
 
 export const Purchase = mongoose.model('Purchase', purchaseSchema);

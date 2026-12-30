@@ -17,14 +17,17 @@ import {
   TicketPercent,
   ScanLine,
   Loader2,
+  Repeat2,
   Wrench,
 } from 'lucide-react';
 import { customerService } from '../../../services/customerService';
+import { adminInquiryService } from '../../../services/adminInquiryService';
 import { adminRepairService } from '../../../services/adminRepairService';
 import { adminRefurbishedService } from '../../../services/adminRefurbishedService';
 import { adminCouponService } from '../../../services/adminCouponService';
 import { couponDiscountFor, describeDiscount, describeMinimum, eligibleAmountFor } from '../../../utils/coupons';
 import { QrScannerModal } from '../components/QrScannerModal';
+import { AccessoriesPicker } from '../components/AccessoriesPicker';
 import { PurchaseItemEditor } from '../components/PurchaseItemEditor';
 import { CustomerAvatar, VerifiedTick } from '../../../components/CustomerAvatar';
 import { itemImeiError, itemWarrantyMonths, itemWarrantyValid, newPurchaseItem } from '../../../utils/purchaseItems';
@@ -56,6 +59,31 @@ export const RecordPurchasePage = () => {
   const [linkedRepairJob, setLinkedRepairJob] = useState(null);
   const refurbishedId = searchParams.get('refurbishedId');
   const [linkedRefurbished, setLinkedRefurbished] = useState(null);
+  const exchangeInquiryId = searchParams.get('exchangeInquiryId');
+  const [linkedExchangeInquiry, setLinkedExchangeInquiry] = useState(null);
+
+  const EMPTY_EXCHANGE = {
+    brand: '',
+    model: '',
+    variant: '',
+    color: '',
+    imei: '',
+    grade: 'B',
+    batteryHealth: '',
+    conditionNotes: '',
+    accessories: '',
+    exchangeValue: '',
+    idProofNote: '',
+    inquiryId: '',
+  };
+  const [exchangeEnabled, setExchangeEnabled] = useState(false);
+  const [exchangeForm, setExchangeForm] = useState(EMPTY_EXCHANGE);
+  const setExchangeField = (field) => (valOrEvent) => {
+    const val = typeof valOrEvent === 'string' ? valOrEvent : valOrEvent.target.value;
+    setExchangeForm((prev) => ({ ...prev, [field]: val }));
+    const errKey = `exchange.${field}`;
+    if (formErrors[errKey]) setFormErrors((prev) => ({ ...prev, [errKey]: '' }));
+  };
 
   // Customer search & selection
   const [searchQuery, setSearchQuery] = useState('');
@@ -247,6 +275,59 @@ export const RecordPurchasePage = () => {
     };
   }, [refurbishedId, showError]);
 
+  // Pre-fill bill when navigating from Leads → "Convert to Exchange Sale"
+  useEffect(() => {
+    if (!exchangeInquiryId) return;
+    let active = true;
+    adminInquiryService
+      .get(exchangeInquiryId)
+      .then((inq) => {
+        if (!active) return;
+        if (!inq.exchange) {
+          showError('Not an Exchange Lead', 'This inquiry does not include old phone exchange details.');
+          return;
+        }
+        setLinkedExchangeInquiry(inq);
+        if (inq.customer?.id) {
+          setCustomerMode('existing');
+          customerService
+            .getCustomerById(inq.customer.id)
+            .then((c) => active && setSelectedCustomer(c))
+            .catch(() => active && setSelectedCustomer(inq.customer));
+        }
+        const rawOld = (inq.exchange.oldBrandModel || '').trim();
+        const [brandPart, ...modelParts] = rawOld.split(/\s+/);
+        setExchangeEnabled(true);
+        setExchangeForm({
+          ...EMPTY_EXCHANGE,
+          brand: brandPart || '',
+          model: modelParts.join(' ') || '',
+          variant: inq.exchange.oldStorage || '',
+          imei: inq.exchange.oldImei || '',
+          conditionNotes: inq.exchange.oldCondition || '',
+          exchangeValue: inq.exchange.expectedValue != null ? String(inq.exchange.expectedValue) : '',
+          inquiryId: inq.id,
+        });
+        if (inq.mobile) {
+          setItems([
+            {
+              ...newPurchaseItem(),
+              category: 'phones',
+              brand: inq.mobile.brand || '',
+              variant: inq.mobile.ramRom || '',
+              name: inq.mobile.brand ? `${inq.mobile.brand} ` : '',
+            },
+          ]);
+        }
+      })
+      .catch((err) => {
+        if (active) showError('Inquiry Not Found', err.message || 'Could not load exchange inquiry details.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [exchangeInquiryId, showError]);
+
   const today = toDateInputValue();
   // Bill subtotal = all products; discount, coupon and points apply to the whole bill
   const numericAmount = Math.round(items.reduce((sum, item) => sum + (Number(item.price) || 0), 0) * 100) / 100;
@@ -285,6 +366,8 @@ export const RecordPurchasePage = () => {
     return '';
   })();
   const finalAmount = Math.max(0, amountAfterCoupon - (redemptionError ? 0 : redemptionValue));
+  const numericExchangeValue = exchangeEnabled && !linkedRepairJob ? Number(exchangeForm.exchangeValue) || 0 : 0;
+  const netPayable = Math.max(0, Math.round((finalAmount - numericExchangeValue) * 100) / 100);
 
   const applyCouponRef = useRef(null);
   const applyCoupon = async (rawCode) => {
@@ -391,10 +474,21 @@ export const RecordPurchasePage = () => {
       }
     });
     if (numericDiscount > numericAmount) errors.discount = 'Discount cannot be more than the bill.';
+    if (exchangeEnabled && !linkedRepairJob) {
+      if (!exchangeForm.brand.trim()) errors['exchange.brand'] = 'Old phone brand is required.';
+      if (!exchangeForm.model.trim()) errors['exchange.model'] = 'Old phone model is required.';
+      const cleanOldImei = exchangeForm.imei.replace(/[\s-]/g, '');
+      if (!/^\d{15}$/.test(cleanOldImei)) errors['exchange.imei'] = 'Old phone IMEI must be exactly 15 digits.';
+      if (!(Number(exchangeForm.exchangeValue) > 0)) {
+        errors['exchange.exchangeValue'] = 'Enter the exchange value allowed for the old phone.';
+      } else if (Number(exchangeForm.exchangeValue) > finalAmount) {
+        errors['exchange.exchangeValue'] = 'Exchange value cannot exceed bill total. Use Customer Buyback if paying back.';
+      }
+    }
     if (paymentMethod === 'Finance') {
       if (finance.company.trim().length < 2) errors['finance.company'] = 'Choose or type the finance company.';
       if (finance.downPayment !== '' && !(Number(finance.downPayment) >= 0)) errors['finance.downPayment'] = 'Enter the down payment (0 if none).';
-      if (Number(finance.downPayment) > finalAmount) errors['finance.downPayment'] = 'Down payment cannot be more than the bill.';
+      if (Number(finance.downPayment) > netPayable) errors['finance.downPayment'] = 'Down payment cannot be more than the net payable bill.';
       if (!(Number(finance.emiAmount) > 0)) errors['finance.emiAmount'] = 'Enter the monthly EMI.';
       if (!(Number.isInteger(Number(finance.tenureMonths)) && Number(finance.tenureMonths) >= 1 && Number(finance.tenureMonths) <= 60)) {
         errors['finance.tenureMonths'] = '1 to 60 months.';
@@ -457,6 +551,7 @@ export const RecordPurchasePage = () => {
         couponCode: appliedCoupon?.coupon.code,
         repairJobId: linkedRepairJob?.id,
         refurbishedPhoneId: linkedRefurbished?.id,
+        exchange: exchangeEnabled && !linkedRepairJob ? exchangeForm : undefined,
       });
 
       // The purchase is saved. Upload the bill separately: if that fails, the purchase must
@@ -522,6 +617,9 @@ export const RecordPurchasePage = () => {
     setAppliedCoupon(null);
     setCouponInput('');
     setCouponError('');
+    setExchangeEnabled(false);
+    setExchangeForm(EMPTY_EXCHANGE);
+    setLinkedExchangeInquiry(null);
   };
 
   // SUCCESS STATE
@@ -568,9 +666,24 @@ export const RecordPurchasePage = () => {
             </div>
           )}
           <div className="flex justify-between text-stone-500">
-            <span>Amount Paid</span>
+            <span>{successRecord.exchange ? 'Bill Total' : 'Amount Paid'}</span>
             <span className="font-semibold text-stone-900 tabular-nums">{formatINR(successRecord.order.totals.finalAmount)}</span>
           </div>
+          {successRecord.exchange && (
+            <>
+              <div className="flex justify-between text-indigo-700 font-medium">
+                <span>Exchange Credit ({successRecord.exchange.unitCode})</span>
+                <span className="tabular-nums">− {formatINR(successRecord.exchange.exchangeValue)}</span>
+              </div>
+              <div className="flex justify-between text-stone-900 font-semibold pt-1.5 border-t border-stone-100">
+                <span>Net Payable</span>
+                <span className="tabular-nums">{formatINR(successRecord.exchange.netPayable)}</span>
+              </div>
+              <div className="rounded-lg bg-indigo-50/70 border border-indigo-200 px-3 py-2 text-[11px] text-indigo-900">
+                Old phone logged in Refurbished Phones as <strong className="font-mono">{successRecord.exchange.unitCode}</strong> ({successRecord.exchange.brand} {successRecord.exchange.model}) under <strong>QC Pending</strong>. Upload front/back photos and complete QC there.
+              </div>
+            </>
+          )}
           {successRecord.finance && (
             <div className="flex justify-between gap-3 text-stone-500">
               <span>Finance</span>
@@ -630,13 +743,21 @@ export const RecordPurchasePage = () => {
           )}
         </div>
 
-        <div className="flex items-center justify-center gap-2 pt-2">
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
           <button
             onClick={() => navigate(`/admin/purchases/${successRecord.id}`)}
             className="py-2 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium cursor-pointer transition-colors"
           >
             View Invoice
           </button>
+          {successRecord.exchange?.refurbishedPhoneId && (
+            <button
+              onClick={() => navigate(`/admin/refurbished/${successRecord.exchange.refurbishedPhoneId}`)}
+              className="py-2 px-4 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-800 text-xs font-medium hover:bg-indigo-100 cursor-pointer transition-colors"
+            >
+              Open QC ({successRecord.exchange.unitCode})
+            </button>
+          )}
           <button
             onClick={handleReset}
             className="py-2 px-4 rounded-lg border border-stone-300 text-stone-700 text-xs font-medium hover:bg-stone-50 cursor-pointer transition-colors"
@@ -1070,6 +1191,161 @@ export const RecordPurchasePage = () => {
               </div>
             )}
 
+            {!linkedRepairJob && (
+              <div className="rounded-lg border border-indigo-200/80 bg-indigo-50/40 p-3.5 space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Repeat2 className="w-4 h-4 text-indigo-600" />
+                    <div>
+                      <span className="font-semibold text-stone-800 block">Exchange Old Phone (Trade-In)</span>
+                      <span className="text-[11px] text-stone-500">
+                        {linkedExchangeInquiry
+                          ? `Pre-filled from exchange lead ${linkedExchangeInquiry.leadCode || ''}`
+                          : 'Credit an old phone toward this sale & automatically log it in Refurbished QC.'}
+                      </span>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={exchangeEnabled}
+                      onChange={(e) => {
+                        setExchangeEnabled(e.target.checked);
+                        if (!e.target.checked) {
+                          setFormErrors((prev) =>
+                            Object.fromEntries(Object.entries(prev).filter(([k]) => !k.startsWith('exchange.')))
+                          );
+                        }
+                      }}
+                      className="w-4 h-4 accent-indigo-600"
+                    />
+                    <span className="font-semibold text-indigo-900">
+                      {exchangeEnabled ? 'Enabled' : 'Add exchange'}
+                    </span>
+                  </label>
+                </div>
+
+                {exchangeEnabled && (
+                  <div className="space-y-3 pt-2 border-t border-indigo-200/70">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <label className="font-medium text-stone-700 block">Old Brand *</label>
+                        <input
+                          value={exchangeForm.brand}
+                          onChange={setExchangeField('brand')}
+                          placeholder="e.g. Samsung"
+                          className={`w-full px-3 py-2 bg-white border rounded-lg focus:outline-hidden focus:border-indigo-600 ${formErrors['exchange.brand'] ? 'border-rose-400' : 'border-stone-300'}`}
+                        />
+                        {formErrors['exchange.brand'] && <p className="text-[11px] text-rose-600">{formErrors['exchange.brand']}</p>}
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-medium text-stone-700 block">Old Model *</label>
+                        <input
+                          value={exchangeForm.model}
+                          onChange={setExchangeField('model')}
+                          placeholder="e.g. Galaxy A52"
+                          className={`w-full px-3 py-2 bg-white border rounded-lg focus:outline-hidden focus:border-indigo-600 ${formErrors['exchange.model'] ? 'border-rose-400' : 'border-stone-300'}`}
+                        />
+                        {formErrors['exchange.model'] && <p className="text-[11px] text-rose-600">{formErrors['exchange.model']}</p>}
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-medium text-stone-700 block">Storage / Variant</label>
+                        <input
+                          value={exchangeForm.variant}
+                          onChange={setExchangeField('variant')}
+                          placeholder="e.g. 6GB / 128GB"
+                          className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg focus:outline-hidden focus:border-indigo-600"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-medium text-stone-700 block">Old IMEI (15 digits) *</label>
+                        <input
+                          value={exchangeForm.imei}
+                          maxLength={17}
+                          onChange={setExchangeField('imei')}
+                          placeholder="356789012345678"
+                          className={`w-full px-3 py-2 bg-white border rounded-lg font-mono focus:outline-hidden focus:border-indigo-600 ${formErrors['exchange.imei'] ? 'border-rose-400' : 'border-stone-300'}`}
+                        />
+                        {formErrors['exchange.imei'] && <p className="text-[11px] text-rose-600">{formErrors['exchange.imei']}</p>}
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-medium text-stone-700 block">Color</label>
+                        <input
+                          value={exchangeForm.color}
+                          onChange={setExchangeField('color')}
+                          placeholder="e.g. Blue"
+                          className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg focus:outline-hidden focus:border-indigo-600"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-medium text-stone-700 block">Exchange Value (₹) *</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={exchangeForm.exchangeValue}
+                          onChange={setExchangeField('exchangeValue')}
+                          placeholder="0"
+                          className={`w-full px-3 py-2 bg-white border rounded-lg font-semibold text-indigo-900 tabular-nums focus:outline-hidden focus:border-indigo-600 ${formErrors['exchange.exchangeValue'] ? 'border-rose-400' : 'border-stone-300'}`}
+                        />
+                        {formErrors['exchange.exchangeValue'] && <p className="text-[11px] text-rose-600">{formErrors['exchange.exchangeValue']}</p>}
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-medium text-stone-700 block">Grade</label>
+                        <select
+                          value={exchangeForm.grade}
+                          onChange={setExchangeField('grade')}
+                          className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg focus:outline-hidden focus:border-indigo-600"
+                        >
+                          <option value="A">Grade A · Like New</option>
+                          <option value="B">Grade B · Good</option>
+                          <option value="C">Grade C · Fair</option>
+                        </select>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-medium text-stone-700 block">Battery Health (%)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100"
+                          value={exchangeForm.batteryHealth}
+                          onChange={setExchangeField('batteryHealth')}
+                          placeholder="Optional"
+                          className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg tabular-nums focus:outline-hidden focus:border-indigo-600"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="font-medium text-stone-700 block">ID / Old Bill Ref</label>
+                        <input
+                          value={exchangeForm.idProofNote}
+                          onChange={setExchangeField('idProofNote')}
+                          placeholder="Optional proof ref"
+                          className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg focus:outline-hidden focus:border-indigo-600"
+                        />
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="font-medium text-stone-700 block">Condition Notes</label>
+                        <input
+                          value={exchangeForm.conditionNotes}
+                          onChange={setExchangeField('conditionNotes')}
+                          placeholder="e.g. Minor scratches on frame, screen clean"
+                          className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg focus:outline-hidden focus:border-indigo-600"
+                        />
+                      </div>
+                      <AccessoriesPicker
+                        compact
+                        label="Old Phone Accessories"
+                        value={exchangeForm.accessories}
+                        onChange={setExchangeField('accessories')}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Purchase By: Cash / UPI / Card / Finance (EMI) */}
             <div className="space-y-2 text-xs">
               <span className="text-xs font-medium text-stone-700 block">Purchase By</span>
@@ -1101,7 +1377,7 @@ export const RecordPurchasePage = () => {
                   <span className="text-stone-500">
                     Loan amount:{' '}
                     <span className="font-semibold text-stone-900 tabular-nums">
-                      {formatINR(Math.max(0, finalAmount - (Number(finance.downPayment) || 0)))}
+                      {formatINR(Math.max(0, netPayable - (Number(finance.downPayment) || 0)))}
                     </span>
                   </span>
                 </div>
@@ -1542,6 +1818,24 @@ export const RecordPurchasePage = () => {
                 {formatINR(finalAmount)}
               </span>
             </div>
+
+            {exchangeEnabled && numericExchangeValue > 0 && (
+              <div className="pt-2 border-t border-indigo-100 space-y-1.5 text-xs">
+                <div className="flex justify-between text-indigo-700 font-medium">
+                  <span className="truncate">
+                    Less: Exchange ({exchangeForm.brand || 'Old'} {exchangeForm.model || 'Phone'})
+                  </span>
+                  <span className="tabular-nums shrink-0">− {formatINR(numericExchangeValue)}</span>
+                </div>
+                <div className="flex justify-between font-semibold text-stone-900 pt-1 border-t border-stone-100">
+                  <span>Net Payable Now</span>
+                  <span className="tabular-nums text-base">{formatINR(netPayable)}</span>
+                </div>
+                <p className="text-[10.5px] text-stone-400">
+                  GST &amp; loyalty points apply on {formatINR(finalAmount)}.
+                </p>
+              </div>
+            )}
 
             {linkedRefurbished && (
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">

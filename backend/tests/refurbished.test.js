@@ -14,8 +14,28 @@ beforeEach(async () => {
   customer = await createTestCustomer();
 });
 
+const ALL_CHECKS_PASS = Object.fromEntries(
+  ['screen', 'battery', 'camera', 'speakerMic', 'biometrics', 'chargingPort', 'networkSim', 'body'].map((k) => [
+    k,
+    { status: 'pass' },
+  ])
+);
+
 describe('Refurbished Phones workflow', () => {
-  it('creates RFB-001 with unique IMEI, computes refurb cost & profit, and blocks duplicate IMEI', async () => {
+  it('blocks In Stock until all 8 quality checks pass, creates RFB-001 with unique IMEI, and blocks duplicate IMEI', async () => {
+    // Creating directly as in_stock without QC checks is rejected
+    await api()
+      .post('/api/v1/admin/refurbished')
+      .set('Authorization', adminAuth)
+      .send({
+        brand: 'Apple',
+        model: 'iPhone 13',
+        imei: '356789012345678',
+        pricing: { buyInPrice: 30000 },
+        status: 'in_stock',
+      })
+      .expect(422);
+
     const res = await api()
       .post('/api/v1/admin/refurbished')
       .set('Authorization', adminAuth)
@@ -32,7 +52,7 @@ describe('Refurbished Phones workflow', () => {
           refurbCosts: [{ label: 'Battery replacement', amount: 2500 }],
           sellingPrice: 38000,
         },
-        status: 'in_stock',
+        status: 'qc_pending',
       })
       .expect(201);
 
@@ -40,6 +60,34 @@ describe('Refurbished Phones workflow', () => {
     expect(unit.unitCode).toBe('RFB-001');
     expect(unit.pricing.totalCost).toBe(32500);
     expect(unit.pricing.expectedProfit).toBe(5500);
+
+    // Moving to in_stock with pending or failed checks is rejected
+    await api()
+      .patch(`/api/v1/admin/refurbished/${unit.id}`)
+      .set('Authorization', adminAuth)
+      .send({ status: 'in_stock' })
+      .expect(422);
+
+    await api()
+      .patch(`/api/v1/admin/refurbished/${unit.id}`)
+      .set('Authorization', adminAuth)
+      .send({ status: 'in_stock', checklist: { ...ALL_CHECKS_PASS, battery: { status: 'fail' } } })
+      .expect(422);
+
+    // Once all 8 checks are marked pass, in_stock succeeds
+    const ready = await api()
+      .patch(`/api/v1/admin/refurbished/${unit.id}`)
+      .set('Authorization', adminAuth)
+      .send({ status: 'in_stock', checklist: ALL_CHECKS_PASS })
+      .expect(200);
+    expect(ready.body.data.unit.status).toBe('in_stock');
+
+    // Failing a check while already in_stock is rejected
+    await api()
+      .patch(`/api/v1/admin/refurbished/${unit.id}`)
+      .set('Authorization', adminAuth)
+      .send({ checklist: { ...ALL_CHECKS_PASS, screen: { status: 'fail' } } })
+      .expect(422);
 
     // Duplicate IMEI rejected
     await api()
@@ -65,11 +113,16 @@ describe('Refurbished Phones workflow', () => {
         grade: 'B',
         batteryHealth: 84,
         pricing: { buyInPrice: 18000, refurbCosts: [{ label: 'Glass', amount: 1000 }], sellingPrice: 24000 },
-        status: 'in_stock',
+        status: 'qc_pending',
       })
       .expect(201);
 
     const unitId = created.body.data.unit.id;
+    await api()
+      .patch(`/api/v1/admin/refurbished/${unitId}`)
+      .set('Authorization', adminAuth)
+      .send({ status: 'in_stock', checklist: ALL_CHECKS_PASS })
+      .expect(200);
 
     // Sell through existing Sales endpoint
     const sale = await api()

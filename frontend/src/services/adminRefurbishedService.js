@@ -34,6 +34,12 @@ export const SOURCE_LABELS = {
   other: 'Other',
 };
 
+export const PAYOUT_MODE_LABELS = {
+  cash: 'Cash',
+  upi: 'UPI',
+  bank: 'Bank Transfer',
+};
+
 export const CHECKLIST_LABELS = [
   { key: 'screen', label: 'Screen & Touch' },
   { key: 'battery', label: 'Battery' },

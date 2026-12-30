@@ -55,6 +55,13 @@ const EMPTY_ANSWERS = {
   ramRom: '',
   ramRomOther: '',
   features: [],
+  // Mobile exchange (optional trade-in)
+  isExchange: false,
+  oldBrandModel: '',
+  oldStorage: '',
+  oldCondition: '',
+  oldImei: '',
+  expectedValue: '',
   // Accessories
   accType: '',
   item: '',
@@ -103,6 +110,21 @@ const STEPS = {
       options: MOBILE_RAM_ROM.map((v) => ({ value: v, label: v })),
       otherPlaceholder: 'e.g. 16GB RAM + 512GB ROM',
       check: (a) => (picked(a, 'ramRom') ? '' : 'Choose a RAM & ROM option, or pick Other and type it.'),
+    },
+    {
+      key: 'exchangeOld',
+      title: 'Old Phone Details',
+      question: 'Tell us about the phone you want to exchange',
+      hint: 'We will inspect your old phone at the store and give the best trade-in value.',
+      kind: 'exchangeOld',
+      when: (a) => a.isExchange,
+      check: (a) => {
+        if (!a.oldBrandModel.trim()) return 'Enter your old phone brand and model.';
+        if (!a.oldCondition.trim()) return 'Select or describe your old phone condition.';
+        const cleaned = a.oldImei.replace(/[\s-]/g, '');
+        if (cleaned && !/^\d{15}$/.test(cleaned)) return 'IMEI must be exactly 15 digits (or leave it blank).';
+        return '';
+      },
     },
     { key: 'budget', title: 'Budget', question: 'What is your preferred budget for the mobile?', kind: 'budget' },
     {
@@ -249,7 +271,22 @@ const stepProblem = (step, a) => (step.kind === 'budget' ? budgetCheck(a) : step
 const toPayload = (category, a) => {
   const base = { category, budget: a.budget === '' ? null : Number(a.budget), message: a.message.trim() };
   if (category === 'mobile') {
-    return { ...base, mobile: { brand: picked(a, 'brand'), ramRom: picked(a, 'ramRom'), features: a.features } };
+    const cleanedImei = a.oldImei.replace(/[\s-]/g, '');
+    return {
+      ...base,
+      mobile: { brand: picked(a, 'brand'), ramRom: picked(a, 'ramRom'), features: a.features },
+      ...(a.isExchange
+        ? {
+            exchange: {
+              oldBrandModel: a.oldBrandModel.trim(),
+              oldStorage: a.oldStorage.trim() || null,
+              oldCondition: a.oldCondition.trim(),
+              oldImei: cleanedImei || null,
+              expectedValue: a.expectedValue !== '' ? Number(a.expectedValue) : null,
+            },
+          }
+        : {}),
+    };
   }
   if (category === 'accessories') {
     return {
@@ -332,7 +369,10 @@ export const InquiryPage = () => {
   const [category, setCategory] = useState(() =>
     CATEGORIES.some((c) => c.key === searchParams.get('type')) ? searchParams.get('type') : ''
   );
-  const [answers, setAnswers] = useState(EMPTY_ANSWERS);
+  const [answers, setAnswers] = useState(() => ({
+    ...EMPTY_ANSWERS,
+    isExchange: searchParams.get('mode') === 'exchange',
+  }));
   const [stepIndex, setStepIndex] = useState(0);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -361,7 +401,7 @@ export const InquiryPage = () => {
     };
   }, []);
 
-  const steps = STEPS[category];
+  const steps = STEPS[category]?.filter((s) => !s.when || s.when(answers));
   const step = steps?.[stepIndex];
   const lastStep = steps ? stepIndex === steps.length - 1 : true;
 
@@ -600,6 +640,78 @@ export const InquiryPage = () => {
           </div>
         );
       }
+      case 'exchangeOld':
+        return (
+          <div className="space-y-2.5">
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-stone-700 block">Old Phone Brand &amp; Model *</label>
+              <input
+                value={answers.oldBrandModel}
+                onChange={(e) => setAnswer('oldBrandModel', e.target.value)}
+                maxLength={60}
+                placeholder="e.g. Samsung Galaxy A52"
+                className={inputClass}
+                autoFocus
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-stone-700 block">Storage (optional)</label>
+                <input
+                  value={answers.oldStorage}
+                  onChange={(e) => setAnswer('oldStorage', e.target.value)}
+                  maxLength={40}
+                  placeholder="e.g. 6GB / 128GB"
+                  className={inputClass}
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-stone-700 block">Expected Value (₹)</label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min="0"
+                  value={answers.expectedValue}
+                  onChange={(e) => setAnswer('expectedValue', e.target.value)}
+                  placeholder="Optional"
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-stone-700 block">Condition *</label>
+              <div className="flex flex-wrap gap-1.5">
+                {['Like New', 'Good', 'Fair', 'Screen Damaged'].map((cond) => (
+                  <Chip
+                    key={cond}
+                    selected={answers.oldCondition === cond}
+                    onClick={() => setAnswer('oldCondition', cond)}
+                  >
+                    {cond}
+                  </Chip>
+                ))}
+              </div>
+              <input
+                value={answers.oldCondition}
+                onChange={(e) => setAnswer('oldCondition', e.target.value)}
+                maxLength={60}
+                placeholder="Or describe condition..."
+                className={`${inputClass} mt-1.5`}
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-stone-700 block">IMEI (15 digits, optional)</label>
+              <input
+                value={answers.oldImei}
+                onChange={(e) => setAnswer('oldImei', e.target.value)}
+                inputMode="numeric"
+                maxLength={17}
+                placeholder="Dial *#06# to check"
+                className={`${inputClass} font-mono`}
+              />
+            </div>
+          </div>
+        );
       case 'budget':
         return (
           <div className="space-y-1">
@@ -707,6 +819,24 @@ export const InquiryPage = () => {
               })}
             </div>
           </div>
+
+          {category === 'mobile' && (
+            <label className="flex items-center justify-between gap-2 rounded-lg border border-indigo-200 bg-indigo-50/50 px-3 py-2 text-[11.5px] cursor-pointer">
+              <span className="font-semibold text-indigo-900">Exchange an old phone?</span>
+              <input
+                type="checkbox"
+                checked={answers.isExchange}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setAnswer('isExchange', checked);
+                  if (!checked && stepIndex >= STEPS.mobile.filter((s) => !s.when || s.key !== 'exchangeOld').length) {
+                    setStepIndex((i) => Math.max(0, i - 1));
+                  }
+                }}
+                className="w-4 h-4 accent-indigo-600"
+              />
+            </label>
+          )}
 
           {steps ? (
             <div className="space-y-3 pt-0.5">
@@ -861,6 +991,14 @@ export const InquiryPage = () => {
                         </span>
                       </div>
                       {details && <p className="text-stone-700 font-semibold leading-snug mt-0.5">{details}</p>}
+                      {inq.exchange && (
+                        <p className="text-indigo-700 font-semibold leading-snug mt-0.5">
+                          Exchange: {inq.exchange.oldBrandModel}
+                          {inq.exchange.oldStorage ? ` · ${inq.exchange.oldStorage}` : ''}
+                          {inq.exchange.oldCondition ? ` (${inq.exchange.oldCondition})` : ''}
+                          {inq.exchange.expectedValue != null ? ` · Exp: ${formatINR(inq.exchange.expectedValue)}` : ''}
+                        </p>
+                      )}
                       {inq.service?.details && (
                         <p className="text-stone-600 leading-snug break-words mt-0.5">{inq.service.details}</p>
                       )}

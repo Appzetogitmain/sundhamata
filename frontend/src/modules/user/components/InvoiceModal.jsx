@@ -258,6 +258,26 @@ export const InvoiceModal = ({ isOpen, onClose, purchase, customer }) => {
                   <span>Grand Total:</span>
                   <span className="font-mono tabular-nums">{formatINR(totals.grand)}</span>
                 </div>
+                {purchase.exchange && (
+                  <>
+                    <div className="w-56 flex justify-between text-[10.5px] text-indigo-700 font-semibold gap-2">
+                      <span className="truncate">
+                        Exchange ({purchase.exchange.brand} {purchase.exchange.model}):
+                      </span>
+                      <span className="font-mono tabular-nums shrink-0">
+                        −{formatINR(purchase.exchange.exchangeValue)}
+                      </span>
+                    </div>
+                    <div className="w-56 flex justify-between text-[10px] text-stone-500 font-mono">
+                      <span>IMEI: {purchase.exchange.imei}</span>
+                      <span>{purchase.exchange.unitCode}</span>
+                    </div>
+                    <div className="w-56 flex justify-between text-[11px] font-bold text-indigo-800 pt-1 border-t border-stone-200">
+                      <span>Net Payable:</span>
+                      <span className="font-mono tabular-nums">{formatINR(purchase.exchange.netPayable)}</span>
+                    </div>
+                  </>
+                )}
                 {purchase.repair && (purchase.repair.partsTotal > 0 || purchase.repair.labourCharge > 0 || purchase.repair.advancePaid > 0) && (
                   <>
                     {purchase.repair.partsTotal > 0 && (

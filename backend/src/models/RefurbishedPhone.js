@@ -10,6 +10,7 @@ export const REFURBISHED_STATUSES = Object.freeze([
   'scrap',
 ]);
 export const REFURBISHED_SOURCES = Object.freeze(['customer_buyback', 'exchange', 'dealer', 'other']);
+export const PAYOUT_MODES = Object.freeze(['cash', 'upi', 'bank']);
 export const REFURBISHED_IMAGE_SLOTS = Object.freeze(['front', 'back', 'extra']);
 export const CHECKLIST_KEYS = Object.freeze([
   'screen',
@@ -140,6 +141,14 @@ const refurbishedPhoneSchema = new mongoose.Schema(
       sellerMobile: { type: String, trim: true, maxlength: 20, default: null },
       buyDate: { type: Date, default: Date.now },
       referenceNote: { type: String, trim: true, maxlength: 200, default: null },
+      // Standalone buyback payout mode (null for exchange credits)
+      payoutMode: { type: String, enum: [...PAYOUT_MODES, null], default: null },
+      // Originating trade-in Sales invoice when source.type === 'exchange'
+      // (separate from top-level purchaseId/invoiceNumber which track future RESALE)
+      exchangePurchaseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Purchase', default: null },
+      exchangeInvoiceNumber: { type: String, trim: true, default: null },
+      exchangeIdProofNote: { type: String, trim: true, maxlength: 200, default: null },
+      inquiryId: { type: mongoose.Schema.Types.ObjectId, ref: 'Inquiry', default: null },
     },
 
     pricing: {
@@ -172,6 +181,8 @@ const refurbishedPhoneSchema = new mongoose.Schema(
 );
 
 refurbishedPhoneSchema.index({ status: 1, createdAt: -1 });
+refurbishedPhoneSchema.index({ 'source.type': 1, status: 1, createdAt: -1 });
+refurbishedPhoneSchema.index({ 'source.exchangePurchaseId': 1 }, { sparse: true });
 refurbishedPhoneSchema.index({ brand: 1, model: 1 });
 refurbishedPhoneSchema.index({ purchaseId: 1 }, { sparse: true });
 refurbishedPhoneSchema.index({ 'images.front.key': 1 }, { sparse: true });

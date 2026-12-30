@@ -22,7 +22,14 @@ import { learnFromPurchaseLines } from './product.service.js';
 import { deleteProductImageFiles } from './productImage.service.js';
 import { notifyCustomer } from './push.service.js';
 import { linkRepairJobToPurchase, unlinkRepairJobPurchase } from './repair.service.js';
-import { linkRefurbishedToPurchase, unlinkRefurbishedPurchase } from './refurbished.service.js';
+import {
+  createExchangeUnitFromPurchase,
+  deleteExchangeUnitsForDeletedPurchase,
+  linkRefurbishedToPurchase,
+  revertExchangeUnitsOnCancel,
+  unlinkRefurbishedPurchase,
+} from './refurbished.service.js';
+import { deleteRefurbishedImageFiles } from './refurbishedImage.service.js';
 import { verifyAfterPurchase } from './customerVerification.js';
 import { getSettings } from './settings.service.js';
 
@@ -247,14 +254,22 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
 
     // What the customer actually pays; newly earned points are based on the bill total.
     const finalAmount = roundMoney(amountAfterCoupon - loyaltyDiscount);
+    const exchangeValue = input.exchange ? roundMoney(input.exchange.exchangeValue) : 0;
+    if (input.exchange && exchangeValue > finalAmount) {
+      throw ApiError.unprocessable(
+        'Exchange value cannot exceed the bill total. Use Customer Buyback if paying the customer back.',
+        [{ field: 'exchange.exchangeValue', message: 'Exchange value cannot exceed the bill total' }]
+      );
+    }
+    const netPayable = roundMoney(Math.max(0, finalAmount - exchangeValue));
     const taxRatePercent = settings.tax?.gstRatePercent ?? 18;
     const pointsPerHundredRupees = settings.loyalty.pointsPerHundredRupees;
     const pointsEarned = calculatePurchasePoints(finalAmount, pointsPerHundredRupees);
 
-    // Bought on finance: the lender pays the bill minus the down payment
+    // Bought on finance: the lender pays the net payable bill minus the down payment
     const payment = { ...input.payment, finance: null };
     if (input.payment.method === 'Finance') {
-      payment.finance = financeFor(input.payment.finance, finalAmount);
+      payment.finance = financeFor(input.payment.finance, netPayable);
     }
 
     // ---- split the rest of the bill across its lines
@@ -344,6 +359,23 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
       await Purchase.updateMany(
         { _id: { $in: lines.map((l) => l._id) } },
         { $set: { refurbished: refSnap } },
+        { session }
+      );
+    }
+
+    if (input.exchange) {
+      const exSnap = await createExchangeUnitFromPurchase({
+        exchange: input.exchange,
+        customer,
+        purchaseId: first._id,
+        invoiceNumber: input.invoiceNumber,
+        billTotal: finalAmount,
+        admin,
+        ctx,
+      });
+      await Purchase.updateMany(
+        { _id: { $in: lines.map((l) => l._id) } },
+        { $set: { exchangeRefurbishedPhoneId: exSnap.refurbishedPhoneId, exchange: exSnap } },
         { session }
       );
     }
@@ -489,7 +521,7 @@ const mergeUpdate = (...parts) => {
  * to every product on it. Pricing (and therefore loyalty) is immutable.
  */
 export const updatePurchase = async (id, { warranty, product, category, ...billPatch }, admin) => {
-  const existing = await Purchase.findById(id, { status: 1, product: 1, purchaseDate: 1, warranty: 1, order: 1, payment: 1, pricing: 1 }).lean();
+  const existing = await Purchase.findById(id, { status: 1, product: 1, purchaseDate: 1, warranty: 1, order: 1, payment: 1, pricing: 1, exchange: 1 }).lean();
   if (!existing) throw ApiError.notFound('Purchase not found');
   if (existing.status === PURCHASE_STATUSES.CANCELLED) {
     throw ApiError.conflict('Cancelled purchases cannot be edited');
@@ -520,7 +552,8 @@ export const updatePurchase = async (id, { warranty, product, category, ...billP
         ? await Purchase.find({ 'order.id': existing.order.id, status: PURCHASE_STATUSES.PURCHASED }, { pricing: 1 }).lean()
         : [existing];
       const billTotal = roundMoney(lines.reduce((sum, line) => sum + line.pricing.finalAmount, 0));
-      billPatch.payment.finance = financeFor(billPatch.payment.finance, billTotal);
+      const payableTotal = roundMoney(Math.max(0, billTotal - (existing.exchange?.exchangeValue ?? 0)));
+      billPatch.payment.finance = financeFor(billPatch.payment.finance, payableTotal);
     } else if (method === 'Finance' && !existing.payment.finance) {
       throw financeProblem('Add the finance details (company, down payment, EMI)', 'payment.finance');
     }
@@ -699,7 +732,13 @@ export const cancelPurchase = async (id, reason, admin) => {
     const openLines = purchase.order?.id
       ? await Purchase.countDocuments({ 'order.id': purchase.order.id, status: PURCHASE_STATUSES.PURCHASED }).session(session)
       : 0;
-    if (openLines === 0) await restoreCouponOfPurchase(purchase, ctx);
+    if (openLines === 0) {
+      await restoreCouponOfPurchase(purchase, ctx);
+      const billIds = purchase.order?.id
+        ? (await Purchase.find({ 'order.id': purchase.order.id }, { _id: 1 }).session(session).lean()).map((l) => l._id)
+        : [purchase._id];
+      await revertExchangeUnitsOnCancel({ purchaseIds: billIds, ctx });
+    }
 
     if (earned > 0 || redeemed > 0) {
       await Purchase.updateOne(
@@ -776,12 +815,14 @@ export const deletePurchase = async (id, admin) => {
       );
       coupon = await restoreCouponOfPurchase(first, ctx);
     }
-    await unlinkRepairJobPurchase({ purchaseIds: lines.map((line) => line._id), ctx });
-    await unlinkRefurbishedPurchase({ purchaseIds: lines.map((line) => line._id), ctx });
-    return { lines, refunded, ...points, couponRestored: Boolean(coupon) };
+    const lineIds = lines.map((line) => line._id);
+    await unlinkRepairJobPurchase({ purchaseIds: lineIds, ctx });
+    await unlinkRefurbishedPurchase({ purchaseIds: lineIds, ctx });
+    const exchangeImageFileIds = await deleteExchangeUnitsForDeletedPurchase({ purchaseIds: lineIds, ctx });
+    return { lines, refunded, ...points, couponRestored: Boolean(coupon), exchangeImageFileIds };
   });
 
-  const { lines, reversed, shortfall, refunded, couponRestored } = result;
+  const { lines, reversed, shortfall, refunded, couponRestored, exchangeImageFileIds } = result;
   const { invoiceNumber, customerId } = lines[0];
   logger.info(
     {
@@ -801,6 +842,7 @@ export const deletePurchase = async (id, admin) => {
   // Files go only after the records are safely gone (failures are logged, never thrown)
   await deleteBillFiles(lines.map((line) => line.bill?.fileId));
   await deleteProductImageFiles(lines.map((line) => line.productImage?.fileId));
+  if (exchangeImageFileIds.length) await deleteRefurbishedImageFiles(exchangeImageFileIds);
 
   return {
     invoiceNumber,

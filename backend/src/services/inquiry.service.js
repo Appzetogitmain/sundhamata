@@ -15,6 +15,15 @@ export const serializeInquiry = (i, { audience = 'admin' } = {}) => {
     mobile: i.mobile
       ? { brand: i.mobile.brand, ramRom: i.mobile.ramRom, features: i.mobile.features ?? [] }
       : null,
+    exchange: i.exchange
+      ? {
+          oldBrandModel: i.exchange.oldBrandModel,
+          oldStorage: i.exchange.oldStorage ?? null,
+          oldCondition: i.exchange.oldCondition,
+          oldImei: i.exchange.oldImei ?? null,
+          expectedValue: i.exchange.expectedValue ?? null,
+        }
+      : null,
     accessories: i.accessories
       ? {
           type: i.accessories.type,
@@ -52,7 +61,7 @@ export const serializeInquiry = (i, { audience = 'admin' } = {}) => {
 
 const CUSTOMER_FIELDS = 'name mobile customerCode';
 
-export const createInquiry = async (customerId, { category, budget, message, mobile, accessories, service }) => {
+export const createInquiry = async (customerId, { category, budget, message, mobile, exchange, accessories, service }) => {
   const inquiry = await Inquiry.create({
     leadNumber: await nextSequence(LEAD_SEQUENCE),
     customerId,
@@ -60,6 +69,7 @@ export const createInquiry = async (customerId, { category, budget, message, mob
     budget: budget ?? null,
     message,
     mobile: mobile ?? null,
+    exchange: exchange ?? null,
     accessories: accessories ?? null,
     service: service ?? null,
   });
@@ -72,11 +82,13 @@ export const listCustomerInquiries = async (customerId) => {
 };
 
 /** Admin → Leads: newest first, with counts per status for the tabs. "open" = not closed yet (new or contacted) */
-export const listInquiries = async ({ page, limit, search, status, category }) => {
+export const listInquiries = async ({ page, limit, search, status, category, mode = 'all' }) => {
   const filter = {};
   if (status === 'open') filter.status = { $in: OPEN_STATUSES };
   else if (status !== 'all') filter.status = status;
   if (category !== 'all') filter.category = category;
+  if (mode === 'exchange') filter.exchange = { $ne: null };
+  else if (mode === 'buy') filter.exchange = null;
   if (search) {
     const regex = containsRegex(search);
     const customers = await Customer.find({ $or: [{ name: regex }, { mobile: regex }, { customerCode: regex }] }, { _id: 1 })
@@ -84,7 +96,7 @@ export const listInquiries = async ({ page, limit, search, status, category }) =
       .lean();
     // "SM-004" / "sm4" finds that lead by its number
     const leadNumber = parseLeadCode(search);
-    filter.$or = [...(leadNumber ? [{ leadNumber }] : []), { message: regex }, { 'mobile.brand': regex }, { 'mobile.ramRom': regex }, { 'accessories.item': regex }, { 'accessories.brandPreference': regex }, { 'accessories.device': regex }, { 'service.brandModel': regex }, { 'service.problem': regex }, { 'service.details': regex }, { customerId: { $in: customers.map((c) => c._id) } }];
+    filter.$or = [...(leadNumber ? [{ leadNumber }] : []), { message: regex }, { 'mobile.brand': regex }, { 'mobile.ramRom': regex }, { 'exchange.oldBrandModel': regex }, { 'exchange.oldImei': regex }, { 'accessories.item': regex }, { 'accessories.brandPreference': regex }, { 'accessories.device': regex }, { 'service.brandModel': regex }, { 'service.problem': regex }, { 'service.details': regex }, { customerId: { $in: customers.map((c) => c._id) } }];
   }
   const { skip } = buildPagination({ page, limit });
   const [items, total, counts] = await Promise.all([
@@ -98,6 +110,12 @@ export const listInquiries = async ({ page, limit, search, status, category }) =
     ...paginated(items.map((i) => serializeInquiry(i)), { page, limit }, total),
     counts: byStatus,
   };
+};
+
+export const getInquiry = async (id) => {
+  const inquiry = await Inquiry.findById(id).populate('customerId', CUSTOMER_FIELDS).lean();
+  if (!inquiry) throw ApiError.notFound('Inquiry not found');
+  return serializeInquiry(inquiry);
 };
 
 export const updateInquiry = async (id, patch, admin) => {

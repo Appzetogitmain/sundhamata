@@ -745,6 +745,44 @@ export const PurchaseDetailPage = () => {
                 </span>
               </div>
 
+              {purchase.exchange && (
+                <div className="pt-3 mt-2 border-t border-indigo-200 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-indigo-700 font-medium">Old Phone Exchanged</span>
+                    {purchase.exchange.refurbishedPhoneId ? (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/admin/refurbished/${purchase.exchange.refurbishedPhoneId}`)}
+                        className="font-mono font-semibold text-indigo-700 hover:underline cursor-pointer"
+                      >
+                        {purchase.exchange.unitCode}
+                      </button>
+                    ) : (
+                      <span className="font-mono font-semibold text-indigo-800">{purchase.exchange.unitCode}</span>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500">Device</span>
+                    <span className="font-medium text-stone-800">
+                      {purchase.exchange.brand} {purchase.exchange.model}
+                      {purchase.exchange.variant ? ` · ${purchase.exchange.variant}` : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-stone-500">IMEI</span>
+                    <span className="font-mono text-stone-700">{purchase.exchange.imei}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-indigo-700 font-medium">
+                    <span>Less: Exchange Credit</span>
+                    <span className="tabular-nums">− {formatINR(purchase.exchange.exchangeValue)}</span>
+                  </div>
+                  <div className="flex items-center justify-between font-semibold text-stone-900 pt-1 border-t border-stone-100">
+                    <span>Net Payable Paid</span>
+                    <span className="tabular-nums">{formatINR(purchase.exchange.netPayable)}</span>
+                  </div>
+                </div>
+              )}
+
               {purchase.refurbished && (
                 <div className="pt-3 mt-2 border-t border-stone-200 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between">

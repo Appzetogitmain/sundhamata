@@ -6,6 +6,7 @@ import {
   CHECKLIST_LABELS,
   getRefurbishedImageUrl,
   GRADE_META,
+  PAYOUT_MODE_LABELS,
   REFURBISHED_FLOW,
   REFURBISHED_IMAGE_ACCEPT,
   REFURBISHED_IMAGE_MAX_BYTES,
@@ -84,6 +85,10 @@ export const RefurbishedDetailPage = () => {
   }, [load]);
 
   const handleSave = async (nextStatus) => {
+    if (nextStatus === 'in_stock' && CHECKLIST_LABELS.some((c) => checklist?.[c.key]?.status !== 'pass')) {
+      showError('QC Incomplete', 'Mark all quality checks as Pass before moving this phone to In Stock.');
+      return;
+    }
     setSaving(true);
     try {
       const cleanedCosts = refurbCosts
@@ -173,6 +178,9 @@ export const RefurbishedDetailPage = () => {
   if (!unit) return <div className="p-10 text-center text-xs text-stone-500">Refurbished phone not found.</div>;
 
   const sMeta = REFURBISHED_STATUS_META[unit.status] ?? REFURBISHED_STATUS_META.qc_pending;
+  const passedCount = CHECKLIST_LABELS.filter((c) => checklist?.[c.key]?.status === 'pass').length;
+  const totalChecks = CHECKLIST_LABELS.length;
+  const allChecksPassed = passedCount === totalChecks;
   const gMeta = GRADE_META[unit.grade] ?? GRADE_META.B;
   const refurbTotal = refurbCosts.reduce((s, c) => s + (Number(c.amount) || 0), 0);
   const totalCost = (Number(buyInPrice) || 0) + refurbTotal;
@@ -270,18 +278,35 @@ export const RefurbishedDetailPage = () => {
       {/* Status selector (until sold) */}
       {!isSold && (
         <div className="bg-white rounded-xl border border-stone-200/80 p-4 flex flex-wrap items-center justify-between gap-3 shadow-2xs print:hidden">
-          <span className="text-xs font-semibold text-stone-800">Inventory Status</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-stone-800">Inventory Status</span>
+            <span
+              className={`px-2 py-0.5 rounded-full border text-[10.5px] font-semibold tabular-nums ${
+                allChecksPassed
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  : 'bg-amber-50 text-amber-700 border-amber-200'
+              }`}
+            >
+              {passedCount}/{totalChecks} checks passed
+            </span>
+          </div>
           <div className="flex flex-wrap gap-2">
             {REFURBISHED_FLOW.map((step) => {
               const active = unit.status === step;
+              const locked = step === 'in_stock' && !allChecksPassed && !active;
               return (
                 <button
                   key={step}
                   type="button"
-                  disabled={saving}
+                  disabled={saving || locked}
+                  title={locked ? 'All quality checks must be marked Pass before moving to In Stock' : undefined}
                   onClick={() => handleSave(step)}
-                  className={`px-3 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer ${
-                    active ? 'bg-brand-600 border-brand-600 text-white' : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100'
+                  className={`px-3 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition-colors ${
+                    active
+                      ? 'bg-brand-600 border-brand-600 text-white cursor-default'
+                      : locked
+                      ? 'bg-stone-100 border-stone-200 text-stone-400 cursor-not-allowed opacity-75'
+                      : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100 cursor-pointer'
                   }`}
                 >
                   {active && <Check className="w-3 h-3" />}
@@ -295,6 +320,82 @@ export const RefurbishedDetailPage = () => {
 
       <div className="grid lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2 space-y-5">
+          {/* Device Details */}
+          <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-3 shadow-2xs text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-stone-100">
+              <h2 className="text-sm font-semibold text-stone-900">Phone Details</h2>
+              <span className="font-mono text-[11px] font-semibold text-stone-600 bg-stone-100 px-2 py-0.5 rounded-md">
+                {unit.unitCode}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div>
+                <span className="text-stone-500 block">Brand</span>
+                <span className="font-semibold text-stone-900">{unit.brand || '—'}</span>
+              </div>
+              <div>
+                <span className="text-stone-500 block">Model</span>
+                <span className="font-semibold text-stone-900">{unit.model || '—'}</span>
+              </div>
+              <div>
+                <span className="text-stone-500 block">Variant / Storage</span>
+                <span className="font-medium text-stone-900">{unit.variant || '—'}</span>
+              </div>
+              <div>
+                <span className="text-stone-500 block">Color</span>
+                <span className="font-medium text-stone-900">{unit.color || '—'}</span>
+              </div>
+              <div>
+                <span className="text-stone-500 block">IMEI</span>
+                <span className="font-mono font-medium text-stone-900 break-all">{unit.imei || '—'}</span>
+              </div>
+              <div>
+                <span className="text-stone-500 block">Serial No.</span>
+                <span className="font-mono font-medium text-stone-900 break-all">{unit.serialNumber || '—'}</span>
+              </div>
+              <div>
+                <span className="text-stone-500 block">Grade</span>
+                <span className={`inline-flex mt-0.5 px-2 py-0.5 rounded-md border text-[10.5px] font-semibold ${gMeta.color}`}>
+                  Grade {unit.grade}
+                </span>
+              </div>
+              <div>
+                <span className="text-stone-500 block">Battery Health</span>
+                <span className="font-medium text-stone-900 tabular-nums">
+                  {unit.batteryHealth != null ? `${unit.batteryHealth}%` : '—'}
+                </span>
+              </div>
+              <div>
+                <span className="text-stone-500 block">Warranty</span>
+                <span className="font-medium text-stone-900">
+                  {unit.warrantyMonths > 0 ? `${unit.warrantyMonths} month${unit.warrantyMonths === 1 ? '' : 's'}` : 'None'}
+                </span>
+              </div>
+            </div>
+            {(unit.accessories?.length > 0 || unit.conditionNotes || unit.notes) && (
+              <div className="pt-2 border-t border-stone-100 space-y-2">
+                {unit.accessories?.length > 0 && (
+                  <div>
+                    <span className="text-stone-500 block">Accessories Received</span>
+                    <span className="font-medium text-stone-900">{unit.accessories.join(', ')}</span>
+                  </div>
+                )}
+                {unit.conditionNotes && (
+                  <div>
+                    <span className="text-stone-500 block">Condition Notes</span>
+                    <p className="font-medium text-stone-800 whitespace-pre-line">{unit.conditionNotes}</p>
+                  </div>
+                )}
+                {unit.notes && (
+                  <div>
+                    <span className="text-stone-500 block">Notes</span>
+                    <p className="font-medium text-stone-800 whitespace-pre-line">{unit.notes}</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Device Photos */}
           <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-3 shadow-2xs text-xs">
             <div>
@@ -383,7 +484,18 @@ export const RefurbishedDetailPage = () => {
           {/* Inspection checklist */}
           <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-4 shadow-2xs text-xs">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-stone-900">Quality Check & Grading</h2>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold text-stone-900">Quality Check & Grading</h2>
+                <span
+                  className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold tabular-nums ${
+                    allChecksPassed
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-amber-50 text-amber-700 border-amber-200'
+                  }`}
+                >
+                  {passedCount}/{totalChecks} Pass
+                </span>
+              </div>
               {!isSold && (
                 <button
                   type="button"
@@ -766,11 +878,44 @@ export const RefurbishedDetailPage = () => {
           </div>
 
           <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-2 shadow-2xs text-xs">
-            <h2 className="text-sm font-semibold text-stone-900">Buy-in Source</h2>
-            <p className="font-medium text-stone-800">{SOURCE_LABELS[unit.source?.type] ?? unit.source?.type}</p>
+            <h2 className="text-sm font-semibold text-stone-900">
+              {unit.source?.type === 'exchange' ? 'Exchange Intake Source' : 'Buy-in Source'}
+            </h2>
+            <p className="font-medium text-stone-800 flex items-center gap-2">
+              <span
+                className={`px-2 py-0.5 rounded-md border text-[10.5px] font-semibold ${
+                  unit.source?.type === 'exchange'
+                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                    : 'bg-stone-100 text-stone-700 border-stone-200'
+                }`}
+              >
+                {SOURCE_LABELS[unit.source?.type] ?? unit.source?.type}
+              </span>
+            </p>
+            {unit.source?.exchangeInvoiceNumber && (
+              <div className="pt-1">
+                <span className="text-stone-500">Trade-in Bill: </span>
+                {unit.source?.exchangePurchaseId ? (
+                  <Link
+                    to={`/admin/purchases/${unit.source.exchangePurchaseId}`}
+                    className="font-mono font-semibold text-indigo-700 hover:underline"
+                  >
+                    {unit.source.exchangeInvoiceNumber}
+                  </Link>
+                ) : (
+                  <span className="font-mono font-semibold text-stone-800">{unit.source.exchangeInvoiceNumber}</span>
+                )}
+              </div>
+            )}
+            {unit.source?.payoutMode && (
+              <p className="text-stone-600">
+                Payout Mode: <span className="font-medium text-stone-800">{PAYOUT_MODE_LABELS[unit.source.payoutMode] ?? unit.source.payoutMode}</span>
+              </p>
+            )}
             {unit.source?.sellerName && <p className="text-stone-600">Seller: {unit.source.sellerName}</p>}
             {unit.source?.sellerMobile && <p className="text-stone-600 font-mono">{unit.source.sellerMobile}</p>}
-            {unit.source?.buyDate && <p className="text-stone-500">Bought: {formatDate(unit.source.buyDate)}</p>}
+            {unit.source?.buyDate && <p className="text-stone-500">{unit.source?.type === 'exchange' ? 'Exchanged' : 'Bought'}: {formatDate(unit.source.buyDate)}</p>}
+            {unit.source?.exchangeIdProofNote && <p className="text-stone-600">ID / Ref: {unit.source.exchangeIdProofNote}</p>}
             {unit.accessories?.length > 0 && <p className="text-stone-600 pt-1">Box/Acc: {unit.accessories.join(', ')}</p>}
           </div>
         </div>

@@ -268,6 +268,10 @@ export const listInquiries = async (req, res) => {
   sendSuccess(res, { data: await inquiryService.listInquiries(req.valid.query) });
 };
 
+export const getInquiry = async (req, res) => {
+  sendSuccess(res, { data: { inquiry: await inquiryService.getInquiry(req.valid.params.id) } });
+};
+
 export const updateInquiry = async (req, res) => {
   const inquiry = await inquiryService.updateInquiry(req.valid.params.id, req.valid.body, req.admin);
   sendSuccess(res, { data: { inquiry }, message: 'Inquiry updated' });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CheckCircle2, MessageSquareText, Phone, RotateCcw, Search, StickyNote, Trash2, Wrench, X } from 'lucide-react';
+import { CheckCircle2, MessageSquareText, Phone, Repeat2, RotateCcw, Search, StickyNote, Trash2, Wrench, X } from 'lucide-react';
 import { adminInquiryService } from '../../../services/adminInquiryService';
 import { adminRepairService } from '../../../services/adminRepairService';
 import {
@@ -106,6 +106,7 @@ export const LeadsPage = () => {
   const [status, setStatus] = useState('open');
   const [updating, setUpdating] = useState(null);
   const [category, setCategory] = useState('all');
+  const [mode, setMode] = useState('all');
   const [data, setData] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [noting, setNoting] = useState(null);
@@ -115,7 +116,7 @@ export const LeadsPage = () => {
     let active = true;
     const timer = setTimeout(() => {
       adminInquiryService
-        .list({ search, status, category, limit: 100 })
+        .list({ search, status, category, mode, limit: 100 })
         .then((res) => active && setData(res))
         .catch((err) => active && showError('Error', err.message || 'Could not load leads.'));
     }, 200);
@@ -123,7 +124,7 @@ export const LeadsPage = () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [search, status, category, reloadKey, showError]);
+  }, [search, status, category, mode, reloadKey, showError]);
 
   const counts = data?.counts ?? {};
   const tabCount = { open: counts.open ?? 0, closed: counts.closed ?? 0, all: (counts.open ?? 0) + (counts.closed ?? 0) };
@@ -191,7 +192,7 @@ export const LeadsPage = () => {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by lead no. (SM-001), customer, mobile, brand, model, problem..."
+            placeholder="Search by lead no. (SM-001), customer, mobile, brand, old phone, IMEI..."
             className="w-full pl-9 pr-3 py-2 bg-white border border-stone-200 rounded-lg text-xs text-stone-900 focus:outline-hidden focus:border-brand-600 shadow-2xs"
           />
         </div>
@@ -205,6 +206,16 @@ export const LeadsPage = () => {
           {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
             <option key={value} value={value}>{label}</option>
           ))}
+        </select>
+        <select
+          value={mode}
+          onChange={(e) => setMode(e.target.value)}
+          className="px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs text-stone-800 focus:outline-hidden focus:border-brand-600 shadow-2xs cursor-pointer"
+          aria-label="Exchange filter"
+        >
+          <option value="all">Buy &amp; Exchange</option>
+          <option value="exchange">Exchange only</option>
+          <option value="buy">Regular buy</option>
         </select>
       </div>
 
@@ -269,9 +280,16 @@ export const LeadsPage = () => {
                     )}
                   </td>
                   <td className="py-3 px-4">
-                    <span className={`px-2 py-0.5 rounded-md border text-[11px] font-medium ${CATEGORY_BADGE[inq.category]}`}>
-                      {CATEGORY_LABELS[inq.category]}
-                    </span>
+                    <div className="flex flex-col items-start gap-1">
+                      <span className={`px-2 py-0.5 rounded-md border text-[11px] font-medium ${CATEGORY_BADGE[inq.category]}`}>
+                        {CATEGORY_LABELS[inq.category]}
+                      </span>
+                      {inq.exchange && (
+                        <span className="px-1.5 py-0.5 rounded-md border border-indigo-200 bg-indigo-50 text-indigo-700 text-[10px] font-semibold">
+                          Exchange
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="py-3 px-4 text-right tabular-nums text-stone-800 whitespace-nowrap">
                     {inq.budget != null ? formatINR(inq.budget) : '—'}
@@ -290,6 +308,21 @@ export const LeadsPage = () => {
                               <span key={f} className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-700 text-[10.5px] font-medium">{f}</span>
                             ))}
                           </div>
+                        )}
+                      </div>
+                    )}
+                    {inq.exchange && (
+                      <div className="mb-1 rounded-md border border-indigo-200 bg-indigo-50/70 px-2 py-1 text-[11px] text-indigo-950 space-y-0.5">
+                        <p className="font-semibold text-indigo-800">
+                          Old Phone: {inq.exchange.oldBrandModel}
+                          {inq.exchange.oldStorage ? ` · ${inq.exchange.oldStorage}` : ''}
+                        </p>
+                        <p className="text-indigo-900">
+                          Condition: {inq.exchange.oldCondition}
+                          {inq.exchange.expectedValue != null ? ` · Exp: ${formatINR(inq.exchange.expectedValue)}` : ''}
+                        </p>
+                        {inq.exchange.oldImei && (
+                          <p className="font-mono text-[10.5px] text-indigo-700">IMEI: {inq.exchange.oldImei}</p>
                         )}
                       </div>
                     )}
@@ -367,6 +400,17 @@ export const LeadsPage = () => {
                     </div>
                   </td>
                   <td className="py-3 px-5 text-right whitespace-nowrap">
+                    {inq.exchange && (
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/admin/purchases/new?exchangeInquiryId=${inq.id}`)}
+                        className="p-1.5 text-indigo-600 hover:text-indigo-800 rounded-md hover:bg-indigo-50 cursor-pointer"
+                        aria-label="Convert to exchange sale"
+                        title="Convert to exchange sale"
+                      >
+                        <Repeat2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     {inq.category === 'service' && (
                       <button
                         type="button"

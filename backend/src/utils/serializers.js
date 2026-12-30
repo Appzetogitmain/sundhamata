@@ -125,6 +125,23 @@ export const serializePurchase = (p, { audience = 'admin' } = {}) => {
           batteryHealth: p.refurbished.batteryHealth ?? null,
         }
       : null,
+    exchangeRefurbishedPhoneId: p.exchangeRefurbishedPhoneId ? idOf(p.exchangeRefurbishedPhoneId) : null,
+    exchange: p.exchange
+      ? {
+          refurbishedPhoneId: idOf(p.exchange.refurbishedPhoneId),
+          unitCode: p.exchange.unitCode,
+          brand: p.exchange.brand,
+          model: p.exchange.model,
+          variant: p.exchange.variant ?? null,
+          color: p.exchange.color ?? null,
+          imei: p.exchange.imei,
+          grade: p.exchange.grade ?? null,
+          batteryHealth: p.exchange.batteryHealth ?? null,
+          conditionNotes: p.exchange.conditionNotes ?? null,
+          exchangeValue: p.exchange.exchangeValue ?? 0,
+          netPayable: p.exchange.netPayable ?? 0,
+        }
+      : null,
     category: p.category,
     product: {
       name: p.product.name,

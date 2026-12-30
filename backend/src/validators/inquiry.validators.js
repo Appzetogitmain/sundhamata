@@ -25,6 +25,21 @@ export const createInquirySchema = z
         features: z.array(z.enum(MOBILE_FEATURES)).max(MOBILE_FEATURES.length).default([]),
       })
       .optional(),
+    // Exchange / trade-in details on a mobile inquiry (optional)
+    exchange: z
+      .strictObject({
+        oldBrandModel: answer('Old phone brand & model'),
+        oldStorage: optionalTextSchema(40).optional(),
+        oldCondition: answer('Old phone condition'),
+        oldImei: z
+          .preprocess(
+            (v) => (typeof v === 'string' ? v.replace(/[\s-]/g, '') || null : v ?? null),
+            z.string().regex(/^\d{15}$/, 'IMEI must be exactly 15 digits').nullable()
+          )
+          .optional(),
+        expectedValue: optionalBudgetSchema.optional(),
+      })
+      .optional(),
     // Accessories inquiries: type, item, optional brand / device, quantity
     accessories: z
       .strictObject({
@@ -73,6 +88,7 @@ export const createInquirySchema = z
   .transform((v) => ({
     ...v,
     mobile: v.category === 'mobile' ? v.mobile : undefined,
+    exchange: v.category === 'mobile' ? v.exchange : undefined,
     accessories: v.category === 'accessories' ? v.accessories : undefined,
     service: v.category === 'service' ? v.service : undefined,
     message: v.message || null,
@@ -91,4 +107,5 @@ export const listInquiriesQuerySchema = z.object({
   // "open" = new or contacted (Admin → Leads)
   status: z.enum(['all', 'open', ...INQUIRY_STATUSES]).default('all'),
   category: z.enum(['all', ...INQUIRY_CATEGORIES]).default('all'),
+  mode: z.enum(['all', 'buy', 'exchange']).default('all'),
 });

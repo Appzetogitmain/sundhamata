@@ -1,4 +1,4 @@
-import { RefurbishedPhone, Vendor, nextSequence } from '../models/index.js';
+import { Inquiry, Purchase, RefurbishedPhone, Vendor, nextSequence } from '../models/index.js';
 import {
   CHECKLIST_KEYS,
   REFURBISHED_IMAGE_SLOTS,
@@ -22,6 +22,32 @@ const STATUS_LABELS = Object.freeze({
   returned: 'Returned',
   scrap: 'Scrap',
 });
+
+const CHECKLIST_LABELS = Object.freeze({
+  screen: 'Screen & Touch',
+  battery: 'Battery',
+  camera: 'Front & Rear Camera',
+  speakerMic: 'Speaker & Mic',
+  biometrics: 'FaceID / Fingerprint',
+  chargingPort: 'Charging Port',
+  networkSim: 'Network & SIM',
+  body: 'Body & Frame',
+});
+
+const getIncompleteChecklistLabels = (checklist) =>
+  CHECKLIST_KEYS
+    .filter((key) => checklist?.[key]?.status !== 'pass')
+    .map((key) => CHECKLIST_LABELS[key] ?? key);
+
+const assertAllChecksPassedForInStock = (checklist) => {
+  const remaining = getIncompleteChecklistLabels(checklist);
+  if (remaining.length > 0) {
+    throw ApiError.unprocessable(
+      `All quality checks must be marked Pass before setting status to In Stock. Remaining: ${remaining.join(', ')}.`,
+      [{ field: 'checklist', message: `Pending/failed checks: ${remaining.join(', ')}` }]
+    );
+  }
+};
 
 const serializePartRequest = (r) => ({
   id: r._id?.toString() ?? null,
@@ -137,6 +163,11 @@ export const serializeRefurbished = (u) => {
       sellerMobile: u.source?.sellerMobile ?? null,
       buyDate: u.source?.buyDate ?? null,
       referenceNote: u.source?.referenceNote ?? null,
+      payoutMode: u.source?.payoutMode ?? null,
+      exchangePurchaseId: u.source?.exchangePurchaseId ? u.source.exchangePurchaseId.toString() : null,
+      exchangeInvoiceNumber: u.source?.exchangeInvoiceNumber ?? null,
+      exchangeIdProofNote: u.source?.exchangeIdProofNote ?? null,
+      inquiryId: u.source?.inquiryId ? u.source.inquiryId.toString() : null,
     },
     pricing: p,
     partRequests: (u.partRequests ?? []).map(serializePartRequest),
@@ -173,6 +204,13 @@ export const serializeRefurbished = (u) => {
 };
 
 export const createRefurbished = async (input, admin) => {
+  const initialStatus = input.status ?? 'qc_pending';
+  if (initialStatus === 'in_stock') {
+    throw ApiError.unprocessable(
+      'All quality checks must be marked Pass before setting status to In Stock. Create the unit as QC Pending or Refurbishing first.',
+      [{ field: 'status', message: 'Complete quality checks before marking In Stock' }]
+    );
+  }
   const unitNumber = await nextSequence(REFURBISHED_SEQUENCE);
   const refurbCosts = (input.pricing?.refurbCosts ?? []).map((c) => ({
     label: c.label.trim(),
@@ -201,6 +239,8 @@ export const createRefurbished = async (input, admin) => {
         sellerMobile: input.source?.sellerMobile ?? null,
         buyDate: input.source?.buyDate ?? new Date(),
         referenceNote: input.source?.referenceNote ?? null,
+        payoutMode: input.source?.payoutMode ?? null,
+        exchangeIdProofNote: input.source?.exchangeIdProofNote ?? null,
       },
       pricing: {
         buyInPrice: roundMoney(input.pricing.buyInPrice),
@@ -221,10 +261,11 @@ export const createRefurbished = async (input, admin) => {
   }
 };
 
-export const listRefurbished = async ({ page = 1, limit = 20, search, status = 'all', grade = 'all' }) => {
+export const listRefurbished = async ({ page = 1, limit = 20, search, status = 'all', grade = 'all', source = 'all' }) => {
   const filter = {};
   if (status !== 'all') filter.status = status;
   if (grade !== 'all') filter.grade = grade;
+  if (source !== 'all') filter['source.type'] = source;
   if (search) {
     const regex = containsRegex(search);
     const unitNumber = parseRefurbishedCode(search);
@@ -235,6 +276,7 @@ export const listRefurbished = async ({ page = 1, limit = 20, search, status = '
       { imei: regex },
       { 'source.sellerName': regex },
       { 'source.sellerMobile': regex },
+      { 'source.exchangeInvoiceNumber': regex },
       { invoiceNumber: regex },
     ];
   }
@@ -244,16 +286,28 @@ export const listRefurbished = async ({ page = 1, limit = 20, search, status = '
   startOfMonth.setUTCHours(0, 0, 0, 0);
 
   const { skip } = buildPagination({ page, limit });
-  const [items, total, counts, inStockDocs, soldDocs] = await Promise.all([
+  const [items, total, counts, inStockDocs, soldDocs, sourceTotals] = await Promise.all([
     RefurbishedPhone.find(filter).sort({ createdAt: -1, _id: -1 }).skip(skip).limit(limit).lean(),
     RefurbishedPhone.countDocuments(filter),
     RefurbishedPhone.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
     RefurbishedPhone.find({ status: 'in_stock' }, { pricing: 1 }).lean(),
     RefurbishedPhone.find({ status: 'sold', soldAt: { $gte: startOfMonth } }, { pricing: 1, soldPrice: 1 }).lean(),
+    RefurbishedPhone.aggregate([
+      {
+        $group: {
+          _id: '$source.type',
+          count: { $sum: 1 },
+          totalBuyIn: { $sum: '$pricing.buyInPrice' },
+        },
+      },
+    ]),
   ]);
 
   const byStatus = Object.fromEntries(counts.map((c) => [c._id, c.count]));
   byStatus.all = counts.reduce((sum, c) => sum + c.count, 0);
+
+  const bySource = Object.fromEntries(sourceTotals.map((s) => [s._id, s.count]));
+  const totalBySource = Object.fromEntries(sourceTotals.map((s) => [s._id, roundMoney(s.totalBuyIn)]));
 
   const stockValue = roundMoney(inStockDocs.reduce((sum, d) => sum + computePricing(d.pricing).totalCost, 0));
   const soldThisMonth = soldDocs.length;
@@ -264,7 +318,14 @@ export const listRefurbished = async ({ page = 1, limit = 20, search, status = '
   return {
     ...paginated(items.map(serializeRefurbished), { page, limit }, total),
     counts: byStatus,
-    summary: { stockValue, soldThisMonth, profitThisMonth },
+    sourceCounts: bySource,
+    summary: {
+      stockValue,
+      soldThisMonth,
+      profitThisMonth,
+      buybackTotal: totalBySource.customer_buyback ?? 0,
+      exchangeCreditTotal: totalBySource.exchange ?? 0,
+    },
   };
 };
 
@@ -294,6 +355,9 @@ export const updateRefurbished = async (id, patch, admin) => {
         };
       }
     }
+  }
+  if (unit.status === 'in_stock' && (patch.status === 'in_stock' || patch.checklist)) {
+    assertAllChecksPassedForInStock(unit.checklist);
   }
   if (patch.source) {
     for (const [k, v] of Object.entries(patch.source)) {
@@ -325,6 +389,17 @@ export const deleteRefurbished = async (id) => {
   if (!unit) throw ApiError.notFound('Refurbished phone not found');
   if (unit.purchaseId || unit.status === 'sold') {
     throw ApiError.conflict('Cannot delete a refurbished phone that has already been sold');
+  }
+  if (unit.source?.exchangePurchaseId) {
+    const activeSale = await Purchase.exists({
+      _id: unit.source.exchangePurchaseId,
+      status: 'Purchased',
+    });
+    if (activeSale) {
+      throw ApiError.conflict(
+        `Cannot delete ${formatRefurbishedCode(unit.unitNumber)}: it is linked to active exchange sale ${unit.source.exchangeInvoiceNumber || ''}. Cancel or delete that sale first.`
+      );
+    }
   }
   await RefurbishedPhone.deleteOne({ _id: unit._id });
   const fileIds = REFURBISHED_IMAGE_SLOTS.map((s) => unit.images?.[s]?.fileId).filter(Boolean);
@@ -512,4 +587,159 @@ export const unlinkRefurbishedPurchase = async ({ purchaseIds, ctx }) => {
     { $set: { status: 'in_stock', purchaseId: null, invoiceNumber: null, soldAt: null, soldPrice: null } },
     { session }
   );
+};
+
+/**
+ * Atomic helper called from purchase.service.js when recording an Exchange sale.
+ * Creates a RefurbishedPhone in qc_pending with source.type = 'exchange', linked
+ * to the originating trade-in bill (distinct from resale purchaseId).
+ */
+export const createExchangeUnitFromPurchase = async ({
+  exchange,
+  customer,
+  purchaseId,
+  invoiceNumber,
+  billTotal,
+  admin,
+  ctx,
+}) => {
+  const { session, onRollback } = ctx;
+  const exchangeValue = roundMoney(exchange.exchangeValue);
+  if (exchangeValue > billTotal) {
+    throw ApiError.unprocessable(
+      'Exchange value cannot exceed the bill total. Use Customer Buyback if paying the customer back.',
+      [{ field: 'exchange.exchangeValue', message: 'Exchange value cannot exceed the bill total' }]
+    );
+  }
+
+  const existingImei = await RefurbishedPhone.findOne({ imei: exchange.imei }, { unitNumber: 1 })
+    .session(session)
+    .lean();
+  if (existingImei) {
+    throw ApiError.conflict(
+      `An old phone with IMEI ${exchange.imei} already exists (${formatRefurbishedCode(existingImei.unitNumber)}).`
+    );
+  }
+
+  if (exchange.inquiryId) {
+    const inq = await Inquiry.findById(exchange.inquiryId).session(session).lean();
+    if (!inq) throw ApiError.notFound('Linked exchange inquiry not found');
+    if (inq.category !== 'mobile' || !inq.exchange) {
+      throw ApiError.unprocessable('Linked inquiry is not an exchange inquiry');
+    }
+    if (inq.status === 'new') {
+      await Inquiry.updateOne(
+        { _id: inq._id },
+        { $set: { status: 'contacted', updatedBy: admin._id } },
+        { session }
+      );
+      onRollback(() => Inquiry.updateOne({ _id: inq._id }, { $set: { status: 'new' } }));
+    }
+  }
+
+  const unitNumber = await nextSequence(REFURBISHED_SEQUENCE, session);
+  const [created] = await RefurbishedPhone.create(
+    [
+      {
+        unitNumber,
+        brand: exchange.brand,
+        model: exchange.model,
+        variant: exchange.variant ?? null,
+        color: exchange.color ?? null,
+        imei: exchange.imei,
+        grade: exchange.grade ?? 'B',
+        batteryHealth: exchange.batteryHealth ?? null,
+        conditionNotes: exchange.conditionNotes ?? null,
+        accessories: exchange.accessories ?? [],
+        warrantyMonths: 3,
+        source: {
+          type: 'exchange',
+          sellerName: customer.name,
+          sellerMobile: customer.mobile,
+          buyDate: new Date(),
+          referenceNote: `Exchanged against bill ${invoiceNumber}`,
+          payoutMode: null,
+          exchangePurchaseId: purchaseId,
+          exchangeInvoiceNumber: invoiceNumber,
+          exchangeIdProofNote: exchange.idProofNote ?? null,
+          inquiryId: exchange.inquiryId ?? null,
+        },
+        pricing: {
+          buyInPrice: exchangeValue,
+          refurbCosts: [],
+          sellingPrice: 0,
+        },
+        status: 'qc_pending',
+        createdBy: admin._id,
+        updatedBy: admin._id,
+      },
+    ],
+    { session }
+  );
+  onRollback(() => RefurbishedPhone.deleteOne({ _id: created._id }));
+
+  return {
+    refurbishedPhoneId: created._id,
+    unitCode: formatRefurbishedCode(created.unitNumber),
+    brand: created.brand,
+    model: created.model,
+    variant: created.variant ?? null,
+    color: created.color ?? null,
+    imei: created.imei,
+    grade: created.grade,
+    batteryHealth: created.batteryHealth ?? null,
+    conditionNotes: created.conditionNotes ?? null,
+    exchangeValue,
+    netPayable: roundMoney(Math.max(0, billTotal - exchangeValue)),
+  };
+};
+
+/**
+ * Guard & revert exchanged RefurbishedPhone when its originating Sales bill is cancelled.
+ * Blocks if the exchanged unit has already been resold.
+ */
+export const revertExchangeUnitsOnCancel = async ({ purchaseIds, ctx }) => {
+  const { session, onRollback } = ctx;
+  const units = await RefurbishedPhone.find({ 'source.exchangePurchaseId': { $in: purchaseIds } })
+    .session(session)
+    .lean();
+  for (const unit of units) {
+    if (unit.purchaseId || unit.status === 'sold') {
+      throw ApiError.conflict(
+        `Cannot cancel this bill: exchanged phone ${formatRefurbishedCode(unit.unitNumber)} has already been resold (${unit.invoiceNumber || ''}).`
+      );
+    }
+    const prevStatus = unit.status;
+    await RefurbishedPhone.updateOne(
+      { _id: unit._id },
+      { $set: { status: 'returned' } },
+      { session }
+    );
+    onRollback(() => RefurbishedPhone.updateOne({ _id: unit._id }, { $set: { status: prevStatus } }));
+  }
+};
+
+/**
+ * Guard & remove exchanged RefurbishedPhone when its originating Sales bill is permanently deleted.
+ * Returns image fileIds so the caller can clean them up after commit.
+ */
+export const deleteExchangeUnitsForDeletedPurchase = async ({ purchaseIds, ctx }) => {
+  const { session, onRollback } = ctx;
+  const units = await RefurbishedPhone.find({ 'source.exchangePurchaseId': { $in: purchaseIds } })
+    .session(session)
+    .lean();
+  const imageFileIds = [];
+  for (const unit of units) {
+    if (unit.purchaseId || unit.status === 'sold') {
+      throw ApiError.conflict(
+        `Cannot delete this bill: exchanged phone ${formatRefurbishedCode(unit.unitNumber)} has already been resold (${unit.invoiceNumber || ''}).`
+      );
+    }
+    await RefurbishedPhone.deleteOne({ _id: unit._id }, { session });
+    onRollback(() => RefurbishedPhone.collection.insertOne(unit));
+    for (const slot of REFURBISHED_IMAGE_SLOTS) {
+      if (unit.images?.[slot]?.fileId) imageFileIds.push(unit.images[slot].fileId);
+    }
+  }
+  return imageFileIds;
 };

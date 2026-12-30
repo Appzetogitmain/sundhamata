@@ -4,6 +4,7 @@ import { CheckCircle2, ChevronDown, ChevronUp, ClipboardCheck, ImagePlus, Indian
 import {
   adminRefurbishedService,
   GRADE_META,
+  PAYOUT_MODE_LABELS,
   REFURBISHED_IMAGE_ACCEPT,
   REFURBISHED_IMAGE_MAX_BYTES,
   REFURBISHED_IMAGE_SLOTS,
@@ -40,6 +41,7 @@ const EMPTY_FORM = {
   conditionNotes: '',
   accessories: '',
   sourceType: 'customer_buyback',
+  payoutMode: '',
   sellerName: '',
   sellerMobile: '',
   buyInPrice: '',
@@ -49,6 +51,7 @@ const EMPTY_FORM = {
 };
 
 const AddRefurbishedModal = ({ onClose, onCreated }) => {
+  const navigate = useNavigate();
   const { showSuccess, showError } = useToast();
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
@@ -237,6 +240,7 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
           .filter(Boolean),
         source: {
           type: form.sourceType,
+          ...(form.sourceType === 'customer_buyback' && form.payoutMode ? { payoutMode: form.payoutMode } : {}),
           ...(finalSellerName ? { sellerName: finalSellerName } : {}),
           ...(finalSellerMobile ? { sellerMobile: finalSellerMobile } : {}),
         },
@@ -332,8 +336,8 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
               <select value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))} className="w-full px-3 py-2 border border-stone-300 rounded-lg bg-white focus:outline-hidden focus:border-brand-600">
                 <option value="qc_pending">QC Pending</option>
                 <option value="refurbishing">Refurbishing</option>
-                <option value="in_stock">In Stock (Ready)</option>
               </select>
+              <p className="text-[10px] text-stone-400">Pass all 8 QC checks after adding to mark In Stock.</p>
             </div>
           </div>
 
@@ -346,7 +350,7 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
                 ))}
               </select>
             </div>
-            <div className="space-y-1 relative">
+            <div className="space-y-1">
               <label className="font-medium text-stone-700 flex items-center justify-between">
                 <span>Seller Name</span>
                 {selectedSeller && (
@@ -356,66 +360,68 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
                   <span className="text-[10px] font-semibold text-brand-700">New customer</span>
                 )}
               </label>
-              <input
-                value={form.sellerName}
-                onFocus={() => setSellerOpen(true)}
-                onBlur={() => setTimeout(() => setSellerOpen(false), 150)}
-                onChange={(e) => {
-                  const val = createNewSeller ? capitalizeFirst(e.target.value) : e.target.value;
-                  setSelectedSeller(null);
-                  setSellerOpen(true);
-                  setForm((f) => ({ ...f, sellerName: val }));
-                }}
-                placeholder="Search customer / Dealer"
-                autoComplete="off"
-                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-              />
-              {sellerOpen && !selectedSeller && form.sellerName.trim().length >= 2 && (
-                <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto divide-y divide-stone-100">
-                  {sellerResults.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setSelectedSeller(c);
-                        setCreateNewSeller(false);
-                        setSellerOpen(false);
-                        setForm((f) => ({
-                          ...f,
-                          sellerName: c.name,
-                          sellerMobile: toTenDigits(c.mobile || c.phone),
-                        }));
-                      }}
-                      className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between gap-2 cursor-pointer"
-                    >
-                      <span className="font-medium text-stone-900 truncate">{c.name}</span>
-                      <span className="text-[10.5px] text-stone-500 shrink-0 tabular-nums">
-                        {c.phone || c.mobile}
-                      </span>
-                    </button>
-                  ))}
-                  {!sellerResults.some(
-                    (c) => (c.name || '').trim().toLowerCase() === form.sellerName.trim().toLowerCase()
-                  ) && (
-                    <button
-                      type="button"
-                      onMouseDown={(e) => {
-                        e.preventDefault();
-                        setCreateNewSeller(true);
-                        setSellerOpen(false);
-                        setForm((f) => ({ ...f, sellerName: capitalizeFirst(f.sellerName.trim()) }));
-                      }}
-                      className="w-full text-left px-3 py-2 hover:bg-brand-50/70 flex items-center gap-2 cursor-pointer"
-                    >
-                      <UserPlus className="w-3.5 h-3.5 text-brand-700 shrink-0" />
-                      <span className="text-stone-900 font-medium truncate">
-                        Add customer &ldquo;{capitalizeFirst(form.sellerName.trim())}&rdquo;
-                      </span>
-                    </button>
-                  )}
-                </div>
-              )}
+              <div className="relative">
+                <input
+                  value={form.sellerName}
+                  onFocus={() => setSellerOpen(true)}
+                  onBlur={() => setTimeout(() => setSellerOpen(false), 150)}
+                  onChange={(e) => {
+                    const val = createNewSeller ? capitalizeFirst(e.target.value) : e.target.value;
+                    setSelectedSeller(null);
+                    setSellerOpen(true);
+                    setForm((f) => ({ ...f, sellerName: val }));
+                  }}
+                  placeholder="Search customer / Dealer"
+                  autoComplete="off"
+                  className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                />
+                {sellerOpen && !selectedSeller && form.sellerName.trim().length >= 2 && (
+                  <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto divide-y divide-stone-100">
+                    {sellerResults.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSelectedSeller(c);
+                          setCreateNewSeller(false);
+                          setSellerOpen(false);
+                          setForm((f) => ({
+                            ...f,
+                            sellerName: c.name,
+                            sellerMobile: toTenDigits(c.mobile || c.phone),
+                          }));
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <span className="font-medium text-stone-900 truncate">{c.name}</span>
+                        <span className="text-[10.5px] text-stone-500 shrink-0 tabular-nums">
+                          {c.phone || c.mobile}
+                        </span>
+                      </button>
+                    ))}
+                    {!sellerResults.some(
+                      (c) => (c.name || '').trim().toLowerCase() === form.sellerName.trim().toLowerCase()
+                    ) && (
+                      <button
+                        type="button"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setCreateNewSeller(true);
+                          setSellerOpen(false);
+                          setForm((f) => ({ ...f, sellerName: capitalizeFirst(f.sellerName.trim()) }));
+                        }}
+                        className="w-full text-left px-3 py-2 hover:bg-brand-50/70 flex items-center gap-2 cursor-pointer"
+                      >
+                        <UserPlus className="w-3.5 h-3.5 text-brand-700 shrink-0" />
+                        <span className="text-stone-900 font-medium truncate">
+                          Add customer &ldquo;{capitalizeFirst(form.sellerName.trim())}&rdquo;
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
             <div className="space-y-1">
               <label className="font-medium text-stone-700 flex items-center justify-between">
@@ -465,6 +471,40 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
                 </p>
               )}
             </div>
+
+            {form.sourceType === 'customer_buyback' && (
+              <div className="sm:col-span-3 flex flex-wrap items-center gap-2">
+                <label className="font-medium text-stone-600 text-[11px]">Buyback Payout Mode (optional):</label>
+                <select
+                  value={form.payoutMode}
+                  onChange={(e) => setForm((f) => ({ ...f, payoutMode: e.target.value }))}
+                  className="px-3 py-1.5 border border-stone-300 rounded-lg bg-white text-[11px] focus:outline-hidden focus:border-brand-600"
+                >
+                  <option value="">Not specified</option>
+                  {Object.entries(PAYOUT_MODE_LABELS).map(([k, v]) => (
+                    <option key={k} value={k}>{v}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {form.sourceType === 'exchange' && (
+              <div className="sm:col-span-3 rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[11px] text-indigo-900 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Taking an old phone against a new sale? Use <strong>Add Sale → Exchange Old Phone</strong> so the credit &amp; invoice link automatically.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    navigate('/admin/purchases/new');
+                  }}
+                  className="font-semibold text-indigo-700 hover:underline shrink-0 cursor-pointer"
+                >
+                  Open Add Sale →
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="grid sm:grid-cols-2 gap-3 pt-2 border-t border-stone-100">
@@ -592,10 +632,12 @@ export const RefurbishedPage = () => {
   const navigate = useNavigate();
   const { showError } = useToast();
   const [status, setStatus] = useState('in_stock');
+  const [sourceFilter, setSourceFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [items, setItems] = useState([]);
   const [counts, setCounts] = useState({});
-  const [summary, setSummary] = useState({ stockValue: 0, soldThisMonth: 0, profitThisMonth: 0 });
+  const [sourceCounts, setSourceCounts] = useState({});
+  const [summary, setSummary] = useState({ stockValue: 0, soldThisMonth: 0, profitThisMonth: 0, buybackTotal: 0, exchangeCreditTotal: 0 });
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
@@ -605,18 +647,20 @@ export const RefurbishedPage = () => {
     try {
       const data = await adminRefurbishedService.list({
         status,
+        source: sourceFilter,
         search: search.trim() || undefined,
         limit: 50,
       });
       setItems(data.items ?? []);
       setCounts(data.counts ?? {});
-      setSummary(data.summary ?? { stockValue: 0, soldThisMonth: 0, profitThisMonth: 0 });
+      setSourceCounts(data.sourceCounts ?? {});
+      setSummary(data.summary ?? { stockValue: 0, soldThisMonth: 0, profitThisMonth: 0, buybackTotal: 0, exchangeCreditTotal: 0 });
     } catch (err) {
       showError('Error', err.message || 'Could not load refurbished phones');
     } finally {
       setLoading(false);
     }
-  }, [status, search, showError]);
+  }, [status, sourceFilter, search, showError]);
 
   useEffect(() => {
     const timer = setTimeout(load, search ? 250 : 0);
@@ -688,14 +732,29 @@ export const RefurbishedPage = () => {
               );
             })}
           </div>
-          <div className="relative w-full md:w-72">
-            <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search RFB-001, model, IMEI..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-            />
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            <select
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+              aria-label="Filter by source"
+              className="px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-white text-stone-700 font-medium focus:outline-hidden focus:border-brand-600"
+            >
+              <option value="all">All Sources</option>
+              {Object.entries(SOURCE_LABELS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}{sourceCounts[k] != null ? ` (${sourceCounts[k]})` : ''}
+                </option>
+              ))}
+            </select>
+            <div className="relative flex-1 md:w-64">
+              <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search RFB-001, model, IMEI, bill..."
+                className="w-full pl-8 pr-3 py-1.5 text-xs border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+              />
+            </div>
           </div>
         </div>
 
@@ -750,10 +809,26 @@ export const RefurbishedPage = () => {
                           </div>
                         </td>
                         <td className="py-3 px-4">
-                          <p className="font-medium text-stone-900">
-                            {u.brand} {u.model} {u.variant ? <span className="text-stone-400 font-normal">· {u.variant}</span> : null}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-medium text-stone-900">
+                              {u.brand} {u.model} {u.variant ? <span className="text-stone-400 font-normal">· {u.variant}</span> : null}
+                            </p>
+                            {u.source?.type === 'exchange' ? (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9.5px] font-semibold">
+                                Exchange
+                              </span>
+                            ) : u.source?.type === 'customer_buyback' ? (
+                              <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200 text-[9.5px] font-semibold">
+                                Buyback
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-[10.5px] font-mono text-stone-500">
+                            {u.imei}
+                            {u.source?.exchangeInvoiceNumber && (
+                              <span className="text-indigo-600"> · In: {u.source.exchangeInvoiceNumber}</span>
+                            )}
                           </p>
-                          <p className="text-[10.5px] font-mono text-stone-500">{u.imei}</p>
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex flex-wrap items-center gap-1.5">

@@ -39,7 +39,7 @@ export const adminPurchaseService = {
    * server — any client estimate is display-only and never sent.
    * @param {{ items: Array<{ product, category, price, warranty }> }} bill
    */
-  async createPurchase({ customerId, newCustomer, couponCode, invoiceNumber, items, purchaseDate, paymentMethod, finance, paymentStatus = 'Paid', discount = 0, pointsToRedeem = 0, notes, repairJobId, refurbishedPhoneId }) {
+  async createPurchase({ customerId, newCustomer, couponCode, invoiceNumber, items, purchaseDate, paymentMethod, finance, paymentStatus = 'Paid', discount = 0, pointsToRedeem = 0, notes, repairJobId, refurbishedPhoneId, exchange }) {
     const data = await adminApi.post('/admin/purchases', {
       // An existing customer, or { mobile, name? } of someone who has not signed up yet
       ...(newCustomer ? { newCustomer } : { customerId }),
@@ -87,6 +87,31 @@ export const adminPurchaseService = {
       ...(notes ? { notes } : {}),
       ...(repairJobId ? { repairJobId } : {}),
       ...(refurbishedPhoneId ? { refurbishedPhoneId } : {}),
+      ...(exchange
+        ? {
+            exchange: {
+              brand: exchange.brand.trim(),
+              model: exchange.model.trim(),
+              ...(exchange.variant?.trim() ? { variant: exchange.variant.trim() } : {}),
+              ...(exchange.color?.trim() ? { color: exchange.color.trim() } : {}),
+              imei: String(exchange.imei || '').replace(/[\s-]/g, ''),
+              grade: exchange.grade || 'B',
+              ...(exchange.batteryHealth !== '' && exchange.batteryHealth != null
+                ? { batteryHealth: Number(exchange.batteryHealth) }
+                : {}),
+              ...(exchange.conditionNotes?.trim() ? { conditionNotes: exchange.conditionNotes.trim() } : {}),
+              accessories: Array.isArray(exchange.accessories)
+                ? exchange.accessories
+                : String(exchange.accessories || '')
+                    .split(',')
+                    .map((a) => a.trim())
+                    .filter(Boolean),
+              exchangeValue: Number(exchange.exchangeValue),
+              ...(exchange.idProofNote?.trim() ? { idProofNote: exchange.idProofNote.trim() } : {}),
+              ...(exchange.inquiryId ? { inquiryId: exchange.inquiryId } : {}),
+            },
+          }
+        : {}),
     });
     return {
       ...toUiPurchase(data.purchase),
