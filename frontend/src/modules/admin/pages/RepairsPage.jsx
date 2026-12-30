@@ -5,6 +5,7 @@ import {
   ClipboardList,
   Plus,
   Receipt,
+  ScanLine,
   Search,
   Smartphone,
   Wrench,
@@ -25,6 +26,8 @@ import { useToast } from '../context/ToastContext';
 import { UnlockField } from '../components/UnlockField';
 import { ProblemAutocomplete } from '../components/ProblemAutocomplete';
 import { AccessoriesPicker } from '../components/AccessoriesPicker';
+import { QrScannerModal } from '../components/QrScannerModal';
+import { parseRepairSlipQrValue } from '../../../utils/repairQr';
 
 const TABS = [
   { id: 'active', label: 'Active' },
@@ -651,6 +654,28 @@ export const RepairsPage = () => {
   const [counts, setCounts] = useState({});
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
+  const [showScanner, setShowScanner] = useState(false);
+
+  const validateSlipQr = useCallback(
+    (raw) =>
+      parseRepairSlipQrValue(raw)
+        ? null
+        : 'Invalid QR code. Only Sundhamata repair slip QR codes are allowed.',
+    []
+  );
+
+  const handleSlipScan = useCallback(
+    (raw) => {
+      const parsed = parseRepairSlipQrValue(raw);
+      if (!parsed) return;
+      setShowScanner(false);
+      navigator.vibrate?.(60);
+      navigate(`/admin/services/${parsed.id}?slip=1`);
+    },
+    [navigate]
+  );
+
+  const closeScanner = useCallback(() => setShowScanner(false), []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -692,14 +717,24 @@ export const RepairsPage = () => {
             Track repair job cards, diagnostics, parts, and generate final bills directly through Sales.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowCreate(true)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 shadow-2xs cursor-pointer self-start sm:self-auto"
-        >
-          <Plus className="w-4 h-4" />
-          New Job Card
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setShowScanner(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-stone-300 bg-white text-stone-800 text-xs font-semibold hover:bg-stone-50 shadow-2xs cursor-pointer"
+          >
+            <ScanLine className="w-4 h-4 text-brand-600" />
+            Scan Slip QR
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowCreate(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 shadow-2xs cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            New Job Card
+          </button>
+        </div>
       </div>
 
       {/* KPIs */}
@@ -865,6 +900,16 @@ export const RepairsPage = () => {
           }}
         />
       )}
+
+      <QrScannerModal
+        isOpen={showScanner}
+        onClose={closeScanner}
+        onScan={handleSlipScan}
+        validate={validateSlipQr}
+        title="Scan Repair Slip QR"
+        hint="Point the camera directly at the QR code printed on the repair slip."
+        noCameraMessage="Camera access is unavailable or blocked. Allow camera access on this device to scan a repair slip QR code."
+      />
     </div>
   );
 };

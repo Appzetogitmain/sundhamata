@@ -457,6 +457,9 @@ export const updateRepairJobStatus = async (id, { status, note }, admin) => {
   if (!job) throw ApiError.notFound('Repair job card not found');
 
   const changed = job.status !== status;
+  if (job.status === 'delivered' && changed) {
+    throw ApiError.conflict('Delivered repair job cards cannot be moved back to another status.');
+  }
   if (!changed && !note) {
     const populated = await populateJob(RepairJob.findById(job._id)).lean();
     return serializeRepairJob(populated);

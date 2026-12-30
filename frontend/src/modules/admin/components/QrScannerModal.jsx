@@ -7,19 +7,53 @@ import { CameraOff, Loader2, ScanLine, X } from 'lucide-react';
  * Scans a QR code with the device camera (e.g. a customer's coupon shown on their phone).
  * USB / Bluetooth barcode scanners do not need this: they type the code into the input directly.
  */
-export const QrScannerModal = ({ isOpen, onClose, onScan, title = 'Scan QR Code' }) =>
-  isOpen ? createPortal(<Scanner onClose={onClose} onScan={onScan} title={title} />, document.body) : null;
+export const QrScannerModal = ({
+  isOpen,
+  onClose,
+  onScan,
+  title = 'Scan QR Code',
+  hint = "Point the camera at the QR code on the customer's phone.",
+  noCameraMessage = '',
+  validate = null,
+}) =>
+  isOpen
+    ? createPortal(
+        <Scanner
+          onClose={onClose}
+          onScan={onScan}
+          title={title}
+          hint={hint}
+          noCameraMessage={noCameraMessage}
+          validate={validate}
+        />,
+        document.body
+      )
+    : null;
 
-const Scanner = ({ onClose, onScan, title }) => {
+const Scanner = ({ onClose, onScan, title, hint, noCameraMessage, validate }) => {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
+  const validateRef = useRef(validate);
+  const onScanRef = useRef(onScan);
+  const onCloseRef = useRef(onClose);
+  const cooldownRef = useRef(0);
   const cameraSupported = Boolean(navigator.mediaDevices?.getUserMedia);
-  const [error, setError] = useState(cameraSupported ? '' : 'This browser cannot use the camera. Type the code instead.');
+  const [error, setError] = useState(
+    cameraSupported ? '' : noCameraMessage || 'This browser cannot use the camera. Type the code instead.'
+  );
+  const [scanWarning, setScanWarning] = useState('');
   const [starting, setStarting] = useState(cameraSupported);
+
+  useEffect(() => {
+    validateRef.current = validate;
+    onScanRef.current = onScan;
+    onCloseRef.current = onClose;
+  }, [validate, onScan, onClose]);
 
   useEffect(() => {
     let stream = null;
     let frame = 0;
+    let warnTimer = 0;
     let stopped = false;
 
     const tick = () => {
@@ -35,9 +69,23 @@ const Scanner = ({ onClose, onScan, title }) => {
         ctx.drawImage(video, 0, 0, width, height);
         const found = jsQR(ctx.getImageData(0, 0, width, height).data, width, height, { inversionAttempts: 'dontInvert' });
         if (found?.data) {
-          stopped = true;
-          onScan(found.data.trim());
-          return;
+          const text = found.data.trim();
+          const rejectMsg = validateRef.current ? validateRef.current(text) : null;
+          if (rejectMsg) {
+            const now = Date.now();
+            if (now > cooldownRef.current) {
+              cooldownRef.current = now + 1500;
+              setScanWarning(rejectMsg);
+              clearTimeout(warnTimer);
+              warnTimer = setTimeout(() => {
+                if (!stopped) setScanWarning('');
+              }, 2500);
+            }
+          } else {
+            stopped = true;
+            onScanRef.current(text);
+            return;
+          }
         }
       }
       frame = requestAnimationFrame(tick);
@@ -64,21 +112,23 @@ const Scanner = ({ onClose, onScan, title }) => {
       .catch((err) => {
         setStarting(false);
         setError(
-          err?.name === 'NotAllowedError'
-            ? 'Camera access was blocked. Allow the camera for this site, or type the code instead.'
-            : 'No camera found. Type the code instead.'
+          noCameraMessage ||
+            (err?.name === 'NotAllowedError'
+              ? 'Camera access was blocked. Allow the camera for this site, or type the code instead.'
+              : 'No camera found. Type the code instead.')
         );
       });
 
-    const onKey = (e) => e.key === 'Escape' && onClose();
+    const onKey = (e) => e.key === 'Escape' && onCloseRef.current();
     window.addEventListener('keydown', onKey);
     return () => {
       stopped = true;
       cancelAnimationFrame(frame);
+      clearTimeout(warnTimer);
       stream?.getTracks().forEach((t) => t.stop());
       window.removeEventListener('keydown', onKey);
     };
-  }, [cameraSupported, onClose, onScan]);
+  }, [cameraSupported, noCameraMessage]);
 
   return (
     <div className="fixed inset-0 z-[70] bg-stone-900/70 backdrop-blur-xs flex items-center justify-center p-4" onClick={onClose}>
@@ -116,9 +166,14 @@ const Scanner = ({ onClose, onScan, title }) => {
               {error}
             </div>
           )}
+          {scanWarning && !error && (
+            <div className="absolute inset-x-3 bottom-3 rounded-lg bg-rose-600/95 px-3 py-2 text-center text-[11px] font-medium text-white shadow-md">
+              {scanWarning}
+            </div>
+          )}
         </div>
         <p className="px-4 py-3 text-[11px] text-stone-500 text-center">
-          Point the camera at the QR code on the customer's phone.
+          {hint}
         </p>
       </div>
     </div>

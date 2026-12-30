@@ -126,6 +126,20 @@ describe('Repairing & Service workflow', () => {
         .expect(200);
     }
 
+    // Once delivered, moving back to any earlier (or cancelled) status is blocked
+    for (const blockedStatus of ['received', 'diagnosis', 'approved', 'repairing', 'ready', 'cancelled']) {
+      await api()
+        .patch(`/api/v1/admin/repairs/${id}/status`)
+        .set('Authorization', adminAuth)
+        .send({ status: blockedStatus, note: 'Try rollback' })
+        .expect(409);
+    }
+
+    // Still delivered, and statusHistory was not polluted by rejected transitions
+    const afterBlocked = await api().get(`/api/v1/admin/repairs/${id}`).set('Authorization', adminAuth).expect(200);
+    expect(afterBlocked.body.data.repair.status).toBe('delivered');
+    expect(afterBlocked.body.data.repair.statusHistory).toHaveLength(6);
+
     const mine = await api().get('/api/v1/customer/repairs').set('Authorization', customerAuth).expect(200);
     expect(mine.body.data.items).toHaveLength(1);
     expect(mine.body.data.items[0].status).toBe('delivered');

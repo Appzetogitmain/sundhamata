@@ -20,12 +20,12 @@ const forNumber = (newCustomer, overrides = {}) => {
 const record = (body) => api().post('/api/v1/admin/purchases').set('Authorization', adminAuth).send(body);
 
 describe('Recording a purchase for someone who has not signed up', () => {
-  it('saves the purchase under the mobile number without registering first', async () => {
-    const res = await record(forNumber({ mobile: '90000 00011' })).expect(201);
+  it('saves the purchase under the mobile number and name without registering first', async () => {
+    const res = await record(forNumber({ mobile: '90000 00011', name: 'Amit Verma' })).expect(201);
     expect(res.body.data.customerCreated).toBe(true);
 
     const customer = await Customer.findOne({ mobile: '+919000000011' }).lean();
-    expect(customer).toMatchObject({ name: 'Customer', interest: 'Mobile', registrationSource: 'admin', mobileVerifiedAt: null });
+    expect(customer).toMatchObject({ name: 'Amit Verma', interest: 'Mobile', registrationSource: 'admin', mobileVerifiedAt: null });
     expect(res.body.data.purchase.customerId).toBe(customer._id.toString());
 
     // Loyalty points are credited straight away and kept consistent with the ledger
@@ -52,19 +52,19 @@ describe('Recording a purchase for someone who has not signed up', () => {
   });
 
   it('a second purchase for the same new number goes to the same customer', async () => {
-    await record(forNumber({ mobile: '9000000013' })).expect(201);
-    const second = await record(forNumber({ mobile: '9000000013' })).expect(201);
+    await record(forNumber({ mobile: '9000000013', name: 'Rahul Mehta' })).expect(201);
+    const second = await record(forNumber({ mobile: '9000000013', name: 'Rahul Mehta' })).expect(201);
     expect(second.body.data.customerCreated).toBe(false);
     expect(await Customer.countDocuments({ mobile: '+919000000013' })).toBe(1);
     expect(await Purchase.countDocuments()).toBe(2);
   });
 
   it('does not leave a customer behind when the purchase fails', async () => {
-    const first = await record(forNumber({ mobile: '9000000014' })).expect(201);
+    const first = await record(forNumber({ mobile: '9000000014', name: 'First Buyer' })).expect(201);
     // Duplicate invoice number → purchase rejected → the new customer must not be created
-    await record(forNumber({ mobile: '9000000015' }, { invoiceNumber: first.body.data.purchase.invoiceNumber })).expect(409);
+    await record(forNumber({ mobile: '9000000015', name: 'Dup Invoice' }, { invoiceNumber: first.body.data.purchase.invoiceNumber })).expect(409);
     // Redeeming points a brand-new customer does not have
-    await record(forNumber({ mobile: '9000000016' }, { loyaltyRedemption: { points: 100 } })).expect(422);
+    await record(forNumber({ mobile: '9000000016', name: 'No Points' }, { loyaltyRedemption: { points: 100 } })).expect(422);
     expect(await Customer.exists({ mobile: '+919000000015' })).toBeNull();
     expect(await Customer.exists({ mobile: '+919000000016' })).toBeNull();
   });
@@ -72,23 +72,25 @@ describe('Recording a purchase for someone who has not signed up', () => {
   it.each([
     ['neither a customer nor a number', (b) => { delete b.newCustomer; return b; }],
     ['both a customer and a number', (b) => ({ ...b, customerId: '000000000000000000000001' })],
-    ['an invalid mobile number', (b) => ({ ...b, newCustomer: { mobile: '12345' } })],
+    ['a missing name', (b) => ({ ...b, newCustomer: { mobile: '9000000017' } })],
+    ['a blank name', (b) => ({ ...b, newCustomer: { mobile: '9000000017', name: '   ' } })],
+    ['an invalid mobile number', (b) => ({ ...b, newCustomer: { mobile: '12345', name: 'Test User' } })],
     ['an invalid name', (b) => ({ ...b, newCustomer: { mobile: '9000000017', name: '1234' } })],
-    ['unknown fields', (b) => ({ ...b, newCustomer: { mobile: '9000000017', loyaltyPoints: 500 } })],
+    ['unknown fields', (b) => ({ ...b, newCustomer: { mobile: '9000000017', name: 'Test User', loyaltyPoints: 500 } })],
   ])('rejects %s', async (_label, mutate) => {
-    await record(mutate(forNumber({ mobile: '9000000017' }))).expect(422);
+    await record(mutate(forNumber({ mobile: '9000000017', name: 'Test User' }))).expect(422);
     expect(await Customer.exists({ mobile: '+919000000017' })).toBeNull();
   });
 
   it('refuses a number that belongs to a deactivated customer', async () => {
     await createTestCustomer({ mobile: '+919000000018', isActive: false });
-    await record(forNumber({ mobile: '9000000018' })).expect(422);
+    await record(forNumber({ mobile: '9000000018', name: 'Inactive Buyer' })).expect(422);
   });
 });
 
 describe('Customer signs up later with that number', () => {
   it('sees the purchases and is asked once to confirm their details', async () => {
-    const recorded = await record(forNumber({ mobile: '9000000021' })).expect(201);
+    const recorded = await record(forNumber({ mobile: '9000000021', name: 'Amit V' })).expect(201);
 
     // The app treats the number as an existing account: sign in with OTP
     const check = await api().post('/api/v1/auth/customer/check').send({ mobile: '9000000021' }).expect(200);

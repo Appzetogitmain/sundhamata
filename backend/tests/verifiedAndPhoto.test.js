@@ -45,7 +45,7 @@ describe('Verified customers (blue tick)', () => {
   });
 
   it('a customer the store added (never signed in) is not verified until they join the app', async () => {
-    const res = await bill({ ...samplePurchase('000000000000000000000000'), customerId: undefined, newCustomer: { mobile: '9000000062' } }).expect(201);
+    const res = await bill({ ...samplePurchase('000000000000000000000000'), customerId: undefined, newCustomer: { mobile: '9000000062', name: 'Walkin Buyer' } }).expect(201);
     const stored = await Customer.findById(res.body.data.purchase.customerId).lean();
     expect(stored.verifiedAt).toBeNull();
 

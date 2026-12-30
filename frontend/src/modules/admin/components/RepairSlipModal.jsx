@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import QRCode from 'qrcode';
 import { Printer, X } from 'lucide-react';
 import {
   ADVANCE_PAYMENT_MODE_LABELS,
@@ -10,6 +11,7 @@ import {
 } from '../../../services/adminRepairService';
 import { adminSettingsService } from '../../../services/adminSettingsService';
 import { formatDate, formatINR, formatPhone } from '../../../utils/formatters';
+import { buildRepairSlipQrValue } from '../../../utils/repairQr';
 
 const TERMS = [
   '1. Repair cost and delivery time are estimates and may change after inspection; customer approval will be taken for additional work.',
@@ -70,6 +72,8 @@ const OptionList = ({ options, selected }) => (
 
 export const RepairSlipModal = ({ isOpen, job, onClose }) => {
   const [store, setStore] = useState(null);
+  const [qrDataUrl, setQrDataUrl] = useState('');
+  const qrValue = buildRepairSlipQrValue(job);
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -89,6 +93,26 @@ export const RepairSlipModal = ({ isOpen, job, onClose }) => {
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || !qrValue) return undefined;
+    let active = true;
+    QRCode.toDataURL(qrValue, {
+      width: 192,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#1C1917', light: '#FFFFFF' },
+    })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, qrValue]);
 
   if (!isOpen || !job) return null;
 
@@ -145,7 +169,8 @@ export const RepairSlipModal = ({ isOpen, job, onClose }) => {
             <button
               type="button"
               onClick={handlePrint}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 cursor-pointer"
+              disabled={Boolean(qrValue) && !qrDataUrl}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700 disabled:opacity-60 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
               Print / Save PDF
@@ -163,14 +188,31 @@ export const RepairSlipModal = ({ isOpen, job, onClose }) => {
 
         {/* Printable A4 Body */}
         <div className="repair-slip-body p-5 sm:p-7 overflow-y-auto bg-white text-stone-900 text-[11px] leading-snug">
-          {/* Brand Header */}
-          <div className="text-center pb-2.5">
-            <h1 className="text-[22px] font-extrabold tracking-wide uppercase text-brand-600 leading-tight">
-              {storeName}
-            </h1>
-            <p className="text-[9.5px] font-bold tracking-[0.18em] uppercase text-stone-800 mt-0.5">
-              {tagline}
-            </p>
+          {/* Brand Header with Top-Right Slip QR Code */}
+          <div className="grid grid-cols-[72px_1fr_72px] items-center gap-2 pb-2">
+            <div aria-hidden="true" />
+            <div className="text-center">
+              <h1 className="text-[22px] font-extrabold tracking-wide uppercase text-brand-600 leading-tight">
+                {storeName}
+              </h1>
+              <p className="text-[9.5px] font-bold tracking-[0.18em] uppercase text-stone-800 mt-0.5">
+                {tagline}
+              </p>
+            </div>
+            <div className="flex flex-col items-end justify-center">
+              {qrDataUrl && (
+                <div className="border border-stone-300 rounded p-0.5 bg-white text-center">
+                  <img
+                    src={qrDataUrl}
+                    alt={`QR code for ${job.jobCode}`}
+                    className="w-[58px] h-[58px] block"
+                  />
+                  <span className="block text-[7px] font-bold uppercase tracking-wider text-stone-600 leading-tight">
+                    Scan Slip
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Receipt Header Grid */}

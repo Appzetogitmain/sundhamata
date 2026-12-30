@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Check,
@@ -44,6 +44,7 @@ import { AccessoriesPicker } from '../components/AccessoriesPicker';
 export const RepairDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { showSuccess, showError } = useToast();
 
   const [job, setJob] = useState(null);
@@ -261,6 +262,7 @@ export const RepairDetailPage = () => {
   };
 
   const handleStatusChange = async (nextStatus) => {
+    if (job?.status === 'delivered' && nextStatus !== 'delivered') return;
     try {
       const updated = await adminRepairService.updateStatus(id, nextStatus, statusNote.trim());
       hydrate(updated);
@@ -286,6 +288,7 @@ export const RepairDetailPage = () => {
   if (!job) return <div className="p-10 text-center text-xs text-stone-500">Repair job not found.</div>;
 
   const currentIdx = REPAIR_FLOW.indexOf(job.status);
+  const isDelivered = job.status === 'delivered';
   const partsTotal = parts.reduce((sum, p) => sum + (Number(p.qty) || 0) * (Number(p.rate) || 0), 0);
   const grandTotal = partsTotal + (Number(labourCharge) || 0);
   const numericAdvance = Number(advancePaid) || 0;
@@ -406,12 +409,19 @@ export const RepairDetailPage = () => {
       {/* Status Stepper */}
       <div className="bg-white rounded-xl border border-stone-200/80 p-4 space-y-3 shadow-2xs print:hidden">
         <div className="flex items-center justify-between flex-wrap gap-2">
-          <p className="text-xs font-semibold text-stone-800">Repair Workflow Status</p>
+          <div className="flex items-center gap-2 flex-wrap">
+            <p className="text-xs font-semibold text-stone-800">Repair Workflow Status</p>
+            {isDelivered && (
+              <span className="px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 border border-stone-200 text-[10px] font-semibold">
+                Finalized · Locked
+              </span>
+            )}
+          </div>
           <input
             type="text"
             value={statusNote}
             onChange={(e) => setStatusNote(e.target.value)}
-            placeholder="Optional note when changing status..."
+            placeholder={isDelivered ? 'Optional delivery note...' : 'Optional note when changing status...'}
             className="text-xs px-3 py-1.5 border border-stone-200 rounded-lg w-full sm:w-64 focus:outline-hidden focus:border-brand-600"
           />
         </div>
@@ -419,17 +429,22 @@ export const RepairDetailPage = () => {
           {REPAIR_FLOW.map((step, idx) => {
             const done = currentIdx >= 0 && idx < currentIdx;
             const active = step === job.status;
+            const locked = isDelivered && !active;
             return (
               <button
                 key={step}
                 type="button"
+                disabled={locked}
+                title={locked ? 'Delivered jobs cannot be moved back to an earlier status' : undefined}
                 onClick={() => handleStatusChange(step)}
-                className={`px-2.5 py-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                className={`px-2.5 py-2 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors ${
                   active
-                    ? 'bg-brand-600 border-brand-600 text-white'
+                    ? 'bg-brand-600 border-brand-600 text-white cursor-default'
+                    : locked
+                    ? 'bg-emerald-50/70 border-emerald-200/80 text-emerald-700/80 cursor-not-allowed opacity-75'
                     : done
-                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                    : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100 cursor-pointer'
+                    : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100 cursor-pointer'
                 }`}
               >
                 {done && <Check className="w-3 h-3" />}
@@ -1210,11 +1225,18 @@ export const RepairDetailPage = () => {
         </div>
       </div>
 
-      {showSlip && (
+      {(showSlip || (Boolean(job) && searchParams.get('slip') === '1')) && (
         <RepairSlipModal
-          isOpen={showSlip}
+          isOpen
           job={job}
-          onClose={() => setShowSlip(false)}
+          onClose={() => {
+            setShowSlip(false);
+            if (searchParams.get('slip')) {
+              const next = new URLSearchParams(searchParams);
+              next.delete('slip');
+              setSearchParams(next, { replace: true });
+            }
+          }}
         />
       )}
 

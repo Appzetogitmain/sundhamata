@@ -374,8 +374,10 @@ export const RecordPurchasePage = () => {
     }
     if (customerMode === 'new') {
       if (!isValidMobile(newMobileDigits)) errors.newMobile = 'Enter a valid 10-digit mobile number.';
-      if (newName.trim() && !/^[\p{L}\p{M}][\p{L}\p{M} .'-]{1,79}$/u.test(newName.trim())) {
-        errors.newName = 'Use letters only (at least 2), or leave it empty.';
+      if (!newName.trim()) {
+        errors.newName = 'Enter the customer name.';
+      } else if (!/^[\p{L}\p{M}][\p{L}\p{M} .'-]{1,79}$/u.test(newName.trim())) {
+        errors.newName = 'Use letters only (at least 2 characters).';
       }
     }
     items.forEach((item) => {
@@ -430,7 +432,7 @@ export const RecordPurchasePage = () => {
       const recorded = await adminPurchaseService.createPurchase({
         ...(customerMode === 'existing'
           ? { customerId: selectedCustomer.id }
-          : { newCustomer: { mobile: newMobileDigits, ...(newName.trim() ? { name: newName.trim() } : {}) } }),
+          : { newCustomer: { mobile: newMobileDigits, name: newName.trim() } }),
         invoiceNumber,
         items: items.map((item) => ({
           product: {
@@ -708,7 +710,7 @@ export const RecordPurchasePage = () => {
                 <h3 className="text-xs font-semibold text-stone-800 uppercase tracking-wide">1. Customer Details</h3>
                 <p className="text-xs text-stone-400 font-normal">
                   {customerMode === 'new'
-                    ? 'Only the mobile number is needed. No sign-up required.'
+                    ? 'Enter the mobile number and customer name. No sign-up required.'
                     : 'Search by name or mobile number'}
                 </p>
               </div>
@@ -770,11 +772,12 @@ export const RecordPurchasePage = () => {
                   </div>
                   <div className="space-y-1">
                     <label htmlFor="new-customer-name" className="font-medium text-stone-700 block">
-                      Customer Name <span className="text-stone-400 font-normal">(optional)</span>
+                      Customer Name <span className="text-rose-500">*</span>
                     </label>
                     <input
                       id="new-customer-name"
                       type="text"
+                      aria-required="true"
                       value={newName}
                       onChange={(e) => {
                         setNewName(capitalizeFirst(e.target.value));
