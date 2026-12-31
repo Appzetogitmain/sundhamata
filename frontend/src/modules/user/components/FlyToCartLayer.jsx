@@ -13,18 +13,20 @@ export const FlyToCartLayer = ({ flyingItems }) => (
           x: item.startX,
           y: item.startY,
           scale: 1,
-          rotate: 0,
           opacity: 1,
         }}
         animate={{
-          x: [item.startX, item.midX, item.endX],
-          y: [item.startY, item.midY, item.endY],
-          scale: [1, 0.72, 0.28],
-          rotate: [0, -8, -14],
-          opacity: [1, 1, 0.3],
+          x: item.endX,
+          y: item.endY,
+          scale: 0.3,
+          opacity: [1, 1, 0.35],
         }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], times: [0, 0.38, 1] }}
+        transition={{
+          duration: 1.05,
+          ease: [0.37, 0, 0.63, 1],
+          opacity: { duration: 1.05, times: [0, 0.72, 1], ease: 'linear' },
+        }}
         className="fixed top-0 left-0 z-[70] w-[68px] h-[68px] rounded-2xl border-2 border-orange-200 bg-white shadow-2xl overflow-hidden flex items-center justify-center p-1 pointer-events-none"
       >
         {item.imgUrl ? (

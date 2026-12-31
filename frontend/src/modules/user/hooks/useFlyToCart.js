@@ -77,8 +77,6 @@ export const useFlyToCart = () => {
         imgUrl,
         startX,
         startY,
-        midX: startX + (endX - startX) * 0.42,
-        midY: Math.min(startY, endY) - 42,
         endX,
         endY,
       },
@@ -87,9 +85,9 @@ export const useFlyToCart = () => {
     const landTimer = setTimeout(() => {
       setFlyingItems((prev) => prev.filter((item) => item.id !== id));
       setBagPulse(true);
-      const pulseTimer = setTimeout(() => setBagPulse(false), 380);
+      const pulseTimer = setTimeout(() => setBagPulse(false), 420);
       timersRef.current.push(pulseTimer);
-    }, 620);
+    }, 1060);
     timersRef.current.push(landTimer);
   }, []);
 
