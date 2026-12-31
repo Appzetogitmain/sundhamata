@@ -77,6 +77,7 @@ import {
   updateVendorSchema,
 } from '../validators/vendor.validators.js';
 import { REFURBISHED_IMAGE_SLOTS } from '../models/RefurbishedPhone.js';
+import { REPAIR_IMAGE_SLOTS } from '../models/RepairJob.js';
 import { PRODUCT_IMAGE_SLOTS } from '../models/Product.js';
 import { updateStartupAdSchema } from '../validators/startupAd.validators.js';
 import { legalKeyParamsSchema, updateLegalSchema } from '../validators/legal.validators.js';
@@ -99,6 +100,10 @@ const billUploadQuerySchema = z.object({ filename: z.string().trim().max(255).op
 const refurbishedImageParamsSchema = z.object({
   id: objectIdSchema,
   slot: z.enum(REFURBISHED_IMAGE_SLOTS),
+});
+const repairImageParamsSchema = z.object({
+  id: objectIdSchema,
+  slot: z.enum(REPAIR_IMAGE_SLOTS),
 });
 const catalogImageParamsSchema = z.object({
   id: objectIdSchema,
@@ -384,6 +389,7 @@ export const createAdminRouter = () => {
     validate({ query: problemSuggestionsQuerySchema }),
     admin.listRepairProblemSuggestions
   );
+  router.get('/repairs/next-queue-number', can(P.PURCHASES_READ), admin.getNextRepairQueueNumber);
   router.post('/repairs', can(P.PURCHASES_WRITE), validate({ body: createRepairJobSchema }), admin.createRepair);
   router.post(
     '/repairs/from-inquiry/:inquiryId',
@@ -416,6 +422,19 @@ export const createAdminRouter = () => {
     can(P.PURCHASES_WRITE),
     validate({ params: idParamsSchema, body: receivePartsSchema }),
     admin.receiveRepairParts
+  );
+  router.post(
+    '/repairs/:id/images/:slot',
+    can(P.PURCHASES_WRITE),
+    validate({ params: repairImageParamsSchema }),
+    rawImageUpload,
+    admin.uploadRepairImage
+  );
+  router.delete(
+    '/repairs/:id/images/:slot',
+    can(P.PURCHASES_WRITE),
+    validate({ params: repairImageParamsSchema }),
+    admin.deleteRepairImage
   );
 
   // Refurbished Phones (IMEI-tracked pre-owned inventory)

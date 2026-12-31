@@ -1,4 +1,4 @@
-import { Customer, Inquiry, Purchase, RepairJob, Vendor, nextSequence } from '../models/index.js';
+import { Counter, Customer, Inquiry, Purchase, RepairJob, Vendor, nextSequence } from '../models/index.js';
 import {
   ACTIVE_REPAIR_STATUSES,
   REPAIR_SEQUENCE,
@@ -12,8 +12,32 @@ import { buildSparePartsWhatsAppMessage, buildWhatsAppUrl } from '../utils/whats
 import { notifyCustomer } from './push.service.js';
 import { rememberBrandAndModels } from './category.service.js';
 import { syncBatchFromSourceReceive } from './partsBatch.service.js';
+import { deleteRepairImageFiles } from './repairImage.service.js';
 
 const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
+
+const todayIstKey = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+
+export const formatQueueNumber = (n) => `Q-${String(n).padStart(2, '0')}`;
+const repairQueueSequenceKey = (dateKey = todayIstKey()) => `repairQueue:${dateKey}`;
+
+/** Peeks the next daily queue number (IST) without incrementing the counter. */
+export const peekNextQueueNumber = async () => {
+  const doc = await Counter.findById(repairQueueSequenceKey()).lean();
+  return { queueNumber: formatQueueNumber((doc?.seq ?? 0) + 1) };
+};
+
+const serializeRepairImageSlot = (img) =>
+  img?.key
+    ? {
+        key: img.key,
+        path: `/repair-images/${img.key}`,
+        contentType: img.contentType,
+        size: img.size,
+        uploadedAt: img.uploadedAt,
+      }
+    : null;
 
 const CUSTOMER_FIELDS = 'name mobile customerCode email';
 const STATUS_LABELS = Object.freeze({
@@ -159,6 +183,11 @@ export const serializeRepairJob = (job, { audience = 'admin' } = {}) => {
     ...(audience === 'admin'
       ? { partRequests: (job.partRequests ?? []).map(serializePartRequest) }
       : {}),
+    images: {
+      front: serializeRepairImageSlot(job.images?.front),
+      back: serializeRepairImageSlot(job.images?.back),
+      extra: serializeRepairImageSlot(job.images?.extra),
+    },
     totals,
     billing: {
       purchaseId: job.purchaseId ? job.purchaseId.toString() : null,
@@ -203,11 +232,14 @@ export const createRepairJob = async (input, admin) => {
 
   const parts = computeParts(input.parts ?? []);
   const jobNumber = await nextSequence(REPAIR_SEQUENCE);
+  const queueNumber =
+    (input.queueNumber && String(input.queueNumber).trim()) ||
+    formatQueueNumber(await nextSequence(repairQueueSequenceKey()));
   const now = new Date();
 
   const job = await RepairJob.create({
     jobNumber,
-    queueNumber: input.queueNumber ?? null,
+    queueNumber,
     branch: input.branch ?? null,
     customerId: customer._id,
     alternateMobile: input.alternateMobile ?? null,
@@ -280,10 +312,12 @@ export const createRepairJobFromInquiry = async (inquiryId, admin) => {
   const model = rest.join(' ') || '—';
 
   const jobNumber = await nextSequence(REPAIR_SEQUENCE);
+  const queueNumber = formatQueueNumber(await nextSequence(repairQueueSequenceKey()));
   const now = new Date();
 
   const job = await RepairJob.create({
     jobNumber,
+    queueNumber,
     customerId: inquiry.customerId,
     inquiryId: inquiry._id,
     device: {
@@ -423,7 +457,14 @@ export const updateRepairJob = async (id, patch, admin) => {
     'notes',
   ];
   for (const field of topLevelFields) {
-    if (patch[field] !== undefined) job[field] = patch[field];
+    if (patch[field] !== undefined) {
+      if (field === 'queueNumber' && job.queueNumber && !String(patch[field] ?? '').trim()) {
+        throw ApiError.unprocessable('Queue number is required and cannot be cleared', [
+          { field: 'queueNumber', message: 'Queue number is required' },
+        ]);
+      }
+      job[field] = patch[field];
+    }
   }
 
   if (patch.device) {
@@ -505,6 +546,11 @@ export const deleteRepairJob = async (id) => {
     throw ApiError.conflict('Cannot delete a repair job card that has already been billed.');
   }
   await RepairJob.deleteOne({ _id: job._id });
+  await deleteRepairImageFiles([
+    job.images?.front?.fileId,
+    job.images?.back?.fileId,
+    job.images?.extra?.fileId,
+  ]);
   return { deleted: true, jobCode: formatRepairCode(job.jobNumber) };
 };
 

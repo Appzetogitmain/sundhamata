@@ -9,6 +9,7 @@ import * as productImageService from '../services/productImage.service.js';
 import * as customerService from '../services/customer.service.js';
 import * as inquiryService from '../services/inquiry.service.js';
 import * as repairService from '../services/repair.service.js';
+import * as repairImageService from '../services/repairImage.service.js';
 import * as refurbishedService from '../services/refurbished.service.js';
 import * as refurbishedImageService from '../services/refurbishedImage.service.js';
 import * as vendorService from '../services/vendor.service.js';
@@ -362,6 +363,10 @@ export const listRepairProblemSuggestions = async (req, res) => {
   sendSuccess(res, { data: await repairService.listProblemSuggestions(req.valid.query) });
 };
 
+export const getNextRepairQueueNumber = async (_req, res) => {
+  sendSuccess(res, { data: await repairService.peekNextQueueNumber() });
+};
+
 export const getRepair = async (req, res) => {
   sendSuccess(res, { data: { repair: await repairService.getRepairJob(req.valid.params.id) } });
 };
@@ -438,6 +443,20 @@ export const deleteRefurbishedImage = async (req, res) => {
   await refurbishedImageService.removeRefurbishedImage(id, slot, req.admin);
   const unit = await refurbishedService.getRefurbished(id);
   sendSuccess(res, { data: { unit }, message: 'Image removed' });
+};
+
+export const uploadRepairImage = async (req, res) => {
+  const { id, slot } = req.valid.params;
+  await repairImageService.attachRepairImage(id, slot, req.body, req.admin);
+  const repair = await repairService.getRepairJob(id);
+  sendSuccess(res, { data: { repair }, message: 'Image uploaded' });
+};
+
+export const deleteRepairImage = async (req, res) => {
+  const { id, slot } = req.valid.params;
+  await repairImageService.removeRepairImage(id, slot, req.admin);
+  const repair = await repairService.getRepairJob(id);
+  sendSuccess(res, { data: { repair }, message: 'Image removed' });
 };
 
 export const requestRefurbishedParts = async (req, res) => {

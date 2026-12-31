@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
   ClipboardList,
+  ImagePlus,
   MessageCircle,
   Plus,
   Receipt,
@@ -24,6 +25,7 @@ import {
 import { adminStaffService } from '../../../services/adminStaffService';
 import { customerService } from '../../../services/customerService';
 import { formatDate, formatINR } from '../../../utils/formatters';
+import { IMAGE_ACCEPT, validateImageFile } from '../../../utils/billFile';
 import { useToast } from '../context/ToastContext';
 import { UnlockField } from '../components/UnlockField';
 import { ProblemAutocomplete } from '../components/ProblemAutocomplete';
@@ -74,16 +76,65 @@ const EMPTY_FORM = {
   notes: '',
 };
 
+const REPAIR_PHOTO_SLOTS = [
+  { key: 'front', label: '1. Front *', hint: 'Required', required: true },
+  { key: 'back', label: '2. Back *', hint: 'Required', required: true },
+  { key: 'extra', label: '3. Extra', hint: 'Optional', required: false },
+];
+
 const CreateJobModal = ({ onClose, onCreated }) => {
   const { showSuccess, showError } = useToast();
   const [form, setForm] = useState(EMPTY_FORM);
   const [custQuery, setCustQuery] = useState('');
   const [custResults, setCustResults] = useState([]);
   const [technicians, setTechnicians] = useState([]);
+  const [photoFiles, setPhotoFiles] = useState({ front: null, back: null, extra: null });
+  const [photoPreviews, setPhotoPreviews] = useState({ front: '', back: '', extra: '' });
+  const previewsRef = useRef(photoPreviews);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    previewsRef.current = photoPreviews;
+  }, [photoPreviews]);
+
+  useEffect(() => {
+    return () => {
+      Object.values(previewsRef.current).forEach((url) => {
+        if (url) URL.revokeObjectURL(url);
+      });
+    };
+  }, []);
+
+  const pickPhoto = (slot, file) => {
+    if (!file) return;
+    const problem = validateImageFile(file);
+    if (problem) {
+      showError('Invalid image', problem);
+      return;
+    }
+    setPhotoPreviews((prev) => {
+      if (prev[slot]) URL.revokeObjectURL(prev[slot]);
+      return { ...prev, [slot]: URL.createObjectURL(file) };
+    });
+    setPhotoFiles((prev) => ({ ...prev, [slot]: file }));
+  };
+
+  const clearPhoto = (slot) => {
+    setPhotoPreviews((prev) => {
+      if (prev[slot]) URL.revokeObjectURL(prev[slot]);
+      return { ...prev, [slot]: '' };
+    });
+    setPhotoFiles((prev) => ({ ...prev, [slot]: null }));
+  };
+
+  useEffect(() => {
     adminStaffService.listTechnicians().then(setTechnicians).catch(() => {});
+    adminRepairService
+      .getNextQueueNumber()
+      .then((qNo) => {
+        if (qNo) setForm((f) => (f.queueNumber ? f : { ...f, queueNumber: qNo }));
+      })
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -124,6 +175,11 @@ const CreateJobModal = ({ onClose, onCreated }) => {
       }
     }
 
+    if (!photoFiles.front || !photoFiles.back) {
+      showError('Device Photos Required', 'Please upload both 1. Front and 2. Back photos of the device (3rd photo is optional).');
+      return;
+    }
+
     setSaving(true);
     try {
       if (!targetCustomerId) {
@@ -152,7 +208,7 @@ const CreateJobModal = ({ onClose, onCreated }) => {
 
       const payload = {
         customerId: targetCustomerId,
-        ...(form.queueNumber.trim() ? { queueNumber: form.queueNumber.trim() } : {}),
+        // Omit queueNumber so the backend assigns the guaranteed unique daily Q-XX atomically
         ...(form.branch.trim() ? { branch: form.branch.trim() } : {}),
         ...(form.alternateMobile.trim() ? { alternateMobile: form.alternateMobile.trim() } : {}),
         ...(form.contactEmail.trim() ? { contactEmail: form.contactEmail.trim() } : {}),
@@ -188,8 +244,23 @@ const CreateJobModal = ({ onClose, onCreated }) => {
         advancePaid: form.advancePaid !== '' ? Number(form.advancePaid) : 0,
         ...(form.notes.trim() ? { notes: form.notes.trim() } : {}),
       };
-      const created = await adminRepairService.create(payload);
-      showSuccess('Job Card Created', `Job card ${created.jobCode} created.`);
+      let created = await adminRepairService.create(payload);
+      for (const { key, label } of REPAIR_PHOTO_SLOTS) {
+        const file = photoFiles[key];
+        if (!file) continue;
+        try {
+          created = await adminRepairService.uploadImage(created.id, key, file);
+        } catch (uploadErr) {
+          showError(
+            'Photo Upload Failed',
+            uploadErr.message || `Job card created, but ${label} photo failed to upload. You can re-upload it on the job detail page.`
+          );
+        }
+      }
+      showSuccess(
+        'Job Card Created',
+        `Job card ${created.jobCode}${created.queueNumber ? ` (${created.queueNumber})` : ''} created.`
+      );
       onCreated(created);
     } catch (err) {
       showError('Error', err.message || 'Could not create job card');
@@ -215,13 +286,19 @@ const CreateJobModal = ({ onClose, onCreated }) => {
           {/* Intake / Slip Reference */}
           <div className="grid sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="font-medium text-stone-700">Queue No. (optional)</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-medium text-stone-700" htmlFor="repair-queue-no">Queue No. *</label>
+                <span className="px-1.5 py-0.5 rounded bg-brand-50 border border-brand-200 text-brand-700 text-[9.5px] font-bold uppercase tracking-wider">
+                  Auto-generated
+                </span>
+              </div>
               <input
+                id="repair-queue-no"
+                required
+                readOnly
                 value={form.queueNumber}
-                maxLength={30}
-                onChange={(e) => setForm((f) => ({ ...f, queueNumber: e.target.value }))}
-                placeholder="e.g. Q-12"
-                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                placeholder="Auto-generating..."
+                className="w-full px-3 py-2 border border-stone-200 bg-stone-50 text-stone-900 font-mono font-semibold rounded-lg focus:outline-hidden cursor-default"
               />
             </div>
             <div className="space-y-1">
@@ -530,6 +607,80 @@ const CreateJobModal = ({ onClose, onCreated }) => {
             value={form.accessories}
             onChange={(val) => setForm((f) => ({ ...f, accessories: val }))}
           />
+
+          {/* Device Photos (1 Front *, 2 Back *, 3 Optional) */}
+          <div className="space-y-2 p-3.5 rounded-xl border border-stone-200 bg-stone-50/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="font-semibold text-stone-800">Device Photos (Intake Condition)</label>
+              <span className="text-[10.5px] text-stone-500">1. Front &amp; 2. Back required · 3rd optional</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2.5">
+              {REPAIR_PHOTO_SLOTS.map(({ key, label, hint, required }) => {
+                const url = photoPreviews[key];
+                return (
+                  <div key={key} className="space-y-1">
+                    <div
+                      className={`relative aspect-square rounded-xl border-2 border-dashed bg-white overflow-hidden flex items-center justify-center transition-colors ${
+                        url
+                          ? 'border-emerald-300'
+                          : required
+                            ? 'border-stone-300 hover:border-brand-400'
+                            : 'border-stone-200 hover:border-stone-400'
+                      }`}
+                    >
+                      {url ? (
+                        <>
+                          <img src={url} alt={label} className="w-full h-full object-contain p-1 bg-white" />
+                          <button
+                            type="button"
+                            onClick={() => clearPhoto(key)}
+                            className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-stone-900/80 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
+                            aria-label={`Remove ${label} photo`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </>
+                      ) : (
+                        <label className="w-full h-full flex flex-col items-center justify-center gap-1 text-stone-400 hover:text-brand-600 cursor-pointer px-1 text-center">
+                          <ImagePlus className="w-4 h-4" />
+                          <span className="text-[10.5px] font-semibold text-stone-700">{label}</span>
+                          <span className="text-[9.5px] text-stone-400">{hint}</span>
+                          <input
+                            type="file"
+                            accept={IMAGE_ACCEPT}
+                            capture="environment"
+                            className="hidden"
+                            onChange={(e) => {
+                              pickPhoto(key, e.target.files?.[0]);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between px-0.5">
+                      <span className="text-[10px] font-medium text-stone-600">{label}</span>
+                      {url && (
+                        <label className="text-[10px] font-semibold text-brand-600 hover:underline cursor-pointer">
+                          Replace
+                          <input
+                            type="file"
+                            accept={IMAGE_ACCEPT}
+                            capture="environment"
+                            className="hidden"
+                            onChange={(e) => {
+                              pickPhoto(key, e.target.files?.[0]);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="space-y-1">
             <label className="font-medium text-stone-700">Fault / Problem Described by Customer *</label>

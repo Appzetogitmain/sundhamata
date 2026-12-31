@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
   Check,
+  ImagePlus,
   MessageCircle,
   PackageCheck,
   Plus,
@@ -10,6 +11,7 @@ import {
   Receipt,
   Save,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   ADVANCE_PAYMENT_MODE_LABELS,
@@ -20,7 +22,9 @@ import {
   REPAIR_SUBMITTED_BY_LABELS,
   REPAIR_TYPE_LABELS,
   adminRepairService,
+  repairImageUrl,
 } from '../../../services/adminRepairService';
+import { IMAGE_ACCEPT, validateImageFile } from '../../../utils/billFile';
 import { RepairSlipModal } from '../components/RepairSlipModal';
 import { adminProductService } from '../../../services/adminProductService';
 import { adminStaffService } from '../../../services/adminStaffService';
@@ -102,6 +106,40 @@ export const RepairDetailPage = () => {
   const [notes, setNotes] = useState('');
   const [showRequestModal, setShowRequestModal] = useState(false);
   const [receivingRequest, setReceivingRequest] = useState(null);
+  const [uploadingSlot, setUploadingSlot] = useState(null);
+  const [viewingPhoto, setViewingPhoto] = useState(null);
+
+  const handleUploadPhoto = async (slot, file) => {
+    if (!file) return;
+    const problem = validateImageFile(file);
+    if (problem) {
+      showError('Invalid image', problem);
+      return;
+    }
+    setUploadingSlot(slot);
+    try {
+      const updated = await adminRepairService.uploadImage(id, slot, file);
+      hydrate(updated);
+      showSuccess('Photo Saved', `Device ${slot} photo updated.`);
+    } catch (err) {
+      showError('Upload Failed', err.message || 'Could not upload photo.');
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
+
+  const handleRemovePhoto = async (slot) => {
+    setUploadingSlot(slot);
+    try {
+      const updated = await adminRepairService.removeImage(id, slot);
+      hydrate(updated);
+      showSuccess('Removed', `Device ${slot} photo removed.`);
+    } catch (err) {
+      showError('Error', err.message || 'Could not remove photo.');
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
 
   const hydrate = useCallback((data) => {
     setJob(data);
@@ -1211,6 +1249,85 @@ export const RepairDetailPage = () => {
           </div>
 
           <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-3 shadow-2xs text-xs print:hidden">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-stone-900">Device Photos</h2>
+              <span className="text-[10.5px] text-stone-400">Front · Back · Optional</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { key: 'front', label: '1. Front' },
+                { key: 'back', label: '2. Back' },
+                { key: 'extra', label: '3. Extra' },
+              ].map(({ key, label }) => {
+                const url = repairImageUrl(job.images?.[key]);
+                const busy = uploadingSlot === key;
+                return (
+                  <div key={key} className="space-y-1">
+                    <div className="relative aspect-square rounded-lg border border-dashed border-stone-300 bg-stone-50 overflow-hidden flex items-center justify-center">
+                      {url ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setViewingPhoto({ url, label })}
+                            className="w-full h-full cursor-pointer"
+                            title={`View ${label}`}
+                          >
+                            <img src={url} alt={`${job.jobCode} ${label}`} className="w-full h-full object-contain p-0.5 bg-white" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleRemovePhoto(key)}
+                            className="absolute top-1 right-1 w-4.5 h-4.5 rounded-full bg-stone-900/80 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
+                            aria-label={`Remove ${label} photo`}
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        </>
+                      ) : (
+                        <label className="w-full h-full flex flex-col items-center justify-center gap-0.5 text-stone-400 hover:text-brand-600 cursor-pointer text-center px-1">
+                          <ImagePlus className="w-4 h-4" />
+                          <span className="text-[9.5px] font-medium">{busy ? '...' : label}</span>
+                          <input
+                            type="file"
+                            accept={IMAGE_ACCEPT}
+                            capture="environment"
+                            disabled={busy}
+                            className="hidden"
+                            onChange={(e) => {
+                              handleUploadPhoto(key, e.target.files?.[0]);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[9.5px] text-stone-500 font-medium">{label}</span>
+                      {url && (
+                        <label className="text-[9.5px] font-semibold text-brand-600 hover:underline cursor-pointer">
+                          {busy ? '...' : 'Replace'}
+                          <input
+                            type="file"
+                            accept={IMAGE_ACCEPT}
+                            capture="environment"
+                            disabled={busy}
+                            className="hidden"
+                            onChange={(e) => {
+                              handleUploadPhoto(key, e.target.files?.[0]);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-3 shadow-2xs text-xs print:hidden">
             <h2 className="text-sm font-semibold text-stone-900">Status History</h2>
             <div className="space-y-3">
               {[...(job.statusHistory ?? [])].reverse().map((h, i) => (
@@ -1265,6 +1382,40 @@ export const RepairDetailPage = () => {
           onClose={() => setReceivingRequest(null)}
           onSubmit={handleReceiveVendorParts}
         />
+      )}
+
+      {viewingPhoto && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-900/75 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Repair device photo"
+          onClick={() => setViewingPhoto(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full overflow-hidden shadow-2xl border border-stone-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-4 py-3 border-b border-stone-100 bg-stone-50 text-xs">
+              <span className="font-semibold text-stone-900">{job.jobCode} · {viewingPhoto.label}</span>
+              <button
+                type="button"
+                onClick={() => setViewingPhoto(null)}
+                className="p-1.5 rounded-full bg-stone-200/70 hover:bg-stone-300 text-stone-700 cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 bg-stone-100 flex items-center justify-center max-h-[75vh] overflow-auto">
+              <img
+                src={viewingPhoto.url}
+                alt={viewingPhoto.label}
+                className="max-w-full max-h-[68vh] object-contain rounded-lg border border-stone-200 bg-white"
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

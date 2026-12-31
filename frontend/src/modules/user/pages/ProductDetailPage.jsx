@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   ArrowDown,
   ArrowLeft,
@@ -24,7 +23,6 @@ import {
   Store,
   Tag,
   Truck,
-  X,
 } from 'lucide-react';
 import {
   getCachedCartCount,
@@ -34,6 +32,8 @@ import {
 } from '../../../services/shopService';
 import { describeDiscount, describeMinimum, offerService } from '../../../services/offerService';
 import { formatINR } from '../../../utils/formatters';
+import { FloatingCartBar, FlyToCartLayer } from '../components/FlyToCartLayer';
+import { useFlyToCart } from '../hooks/useFlyToCart';
 
 const norm = (val) => String(val ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -43,9 +43,6 @@ export const ProductDetailPage = () => {
   const isRefurbished = kind === 'refurbished';
   const galleryRef = useRef(null);
   const heroBoxRef = useRef(null);
-  const cartDockRef = useRef(null);
-  const flyTimerRef = useRef(null);
-  const pulseTimerRef = useRef(null);
 
   const [product, setProduct] = useState(null);
   const [error, setError] = useState('');
@@ -59,20 +56,12 @@ export const ProductDetailPage = () => {
   const [cartSubtotal, setCartSubtotal] = useState(0);
   const [showCartDock, setShowCartDock] = useState(false);
   const [lastAdded, setLastAdded] = useState(null);
-  const [flyingItem, setFlyingItem] = useState(null);
-  const [bagPulse, setBagPulse] = useState(false);
   const [offersOpen, setOffersOpen] = useState(true);
   const [activeCoupons, setActiveCoupons] = useState([]);
   const [similarItems, setSimilarItems] = useState([]);
+  const { flyingItems, bagPulse, launchFly, dockRef } = useFlyToCart();
 
   useEffect(() => subscribeCartCount(setCartCount), []);
-
-  useEffect(() => {
-    return () => {
-      if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
-      if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     let active = true;
@@ -253,38 +242,6 @@ export const ProductDetailPage = () => {
       : Boolean(product.inStock)
     : false;
 
-  const triggerFlyToBag = (imgUrl) => {
-    const heroRect = heroBoxRef.current?.getBoundingClientRect();
-    const dockRect = cartDockRef.current?.getBoundingClientRect();
-    const size = 76;
-    const startX = heroRect ? heroRect.left + heroRect.width / 2 - size / 2 : window.innerWidth / 2 - size / 2;
-    const startY = heroRect ? heroRect.top + heroRect.height / 2 - size / 2 : 180;
-    // Land directly on the floating cart bar thumbnail just above the BottomNav
-    const shellLeft = Math.max(0, (window.innerWidth - Math.min(window.innerWidth, 448)) / 2);
-    const endX = dockRect ? dockRect.left + 12 : shellLeft + 24;
-    const endY = dockRect ? dockRect.top + 4 : window.innerHeight - 138;
-
-    if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
-    if (pulseTimerRef.current) clearTimeout(pulseTimerRef.current);
-
-    setFlyingItem({
-      id: Date.now(),
-      imgUrl,
-      startX,
-      startY,
-      midX: startX + (endX - startX) * 0.42,
-      midY: Math.min(startY, endY) - 36,
-      endX,
-      endY,
-    });
-
-    flyTimerRef.current = setTimeout(() => {
-      setFlyingItem(null);
-      setBagPulse(true);
-      pulseTimerRef.current = setTimeout(() => setBagPulse(false), 420);
-    }, 640);
-  };
-
   const handleAddToCart = async () => {
     if (!product || !displayInStock || displayPrice <= 0) return;
     const currentGallery = (() => {
@@ -303,7 +260,7 @@ export const ProductDetailPage = () => {
       thumbUrl,
     });
     setShowCartDock(true);
-    triggerFlyToBag(thumbUrl);
+    launchFly(heroBoxRef.current, thumbUrl);
 
     setBusy(true);
     try {
@@ -1031,99 +988,18 @@ export const ProductDetailPage = () => {
         )}
       </div>
 
-      {/* Fly-to-Bag Motion Clone */}
-      <AnimatePresence>
-        {flyingItem && (
-          <motion.div
-            key={flyingItem.id}
-            initial={{
-              x: flyingItem.startX,
-              y: flyingItem.startY,
-              scale: 1,
-              rotate: 0,
-              opacity: 1,
-            }}
-            animate={{
-              x: [flyingItem.startX, flyingItem.midX, flyingItem.endX],
-              y: [flyingItem.startY, flyingItem.midY, flyingItem.endY],
-              scale: [1, 0.72, 0.28],
-              rotate: [0, -8, -14],
-              opacity: [1, 1, 0.3],
-            }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.62, ease: [0.22, 1, 0.36, 1], times: [0, 0.38, 1] }}
-            className="fixed top-0 left-0 z-[70] w-[76px] h-[76px] rounded-2xl border-2 border-orange-200 bg-white shadow-2xl overflow-hidden flex items-center justify-center p-1 pointer-events-none"
-          >
-            {flyingItem.imgUrl ? (
-              <img src={flyingItem.imgUrl} alt="" className="w-full h-full object-contain" />
-            ) : (
-              <ShoppingBag className="w-8 h-8 text-[#b55b1f]" />
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <FlyToCartLayer flyingItems={flyingItems} />
 
-      {/* Floating Cart Bar Just Above Bottom Navbar (Flipkart-style) */}
-      <AnimatePresence>
-        {showCartDock && (
-          <motion.div
-            initial={{ y: 36, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 36, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            className="fixed left-0 right-0 z-40 bottom-[calc(4.65rem+var(--app-safe-bottom))] flex justify-center pointer-events-none"
-          >
-            <div className="w-full max-w-md px-3">
-              <div
-                ref={cartDockRef}
-                className="pointer-events-auto rounded-2xl bg-stone-900/95 backdrop-blur-md text-white border border-white/10 shadow-[0_12px_32px_rgba(15,32,66,0.28)] p-2.5 flex items-center gap-2.5"
-              >
-                <motion.div
-                  animate={bagPulse ? { scale: [1, 1.22, 0.96, 1] } : { scale: 1 }}
-                  transition={{ duration: 0.38 }}
-                  className="relative w-10 h-10 rounded-xl bg-white p-0.5 shrink-0 flex items-center justify-center"
-                >
-                  {lastAdded?.thumbUrl ? (
-                    <img src={lastAdded.thumbUrl} alt="" className="w-full h-full object-contain" />
-                  ) : (
-                    <ShoppingBag className="w-5 h-5 text-[#b55b1f]" />
-                  )}
-                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#4D9E11] text-white flex items-center justify-center shadow-xs">
-                    <Check className="w-2.5 h-2.5 stroke-[3.5]" />
-                  </span>
-                </motion.div>
-
-                <div className="flex-1 min-w-0">
-                  <p className="text-[11px] font-bold text-white leading-tight truncate">
-                    {cartCount > 0 ? `${cartCount} ${cartCount === 1 ? 'item' : 'items'} in bag` : 'Added to bag'}
-                  </p>
-                  <p className="text-[11px] text-stone-300 tabular-nums truncate mt-0.5">
-                    {formatINR(cartSubtotal || lastAdded?.price || 0)}
-                    {lastAdded?.variant ? ` · ${lastAdded.variant}` : ''}
-                  </p>
-                </div>
-
-                <Link
-                  to="/cart"
-                  className="h-8 px-3.5 rounded-lg bg-[#b55b1f] hover:bg-[#964917] text-white text-[11px] font-bold inline-flex items-center gap-1 shrink-0 transition-colors"
-                >
-                  View Cart
-                  <ArrowRight className="w-3 h-3" />
-                </Link>
-
-                <button
-                  type="button"
-                  onClick={() => setShowCartDock(false)}
-                  aria-label="Hide cart bar"
-                  className="p-1 text-stone-400 hover:text-white cursor-pointer shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <FloatingCartBar
+        show={showCartDock}
+        dockRef={dockRef}
+        bagPulse={bagPulse}
+        count={cartCount}
+        subtotal={cartSubtotal || lastAdded?.price || 0}
+        thumbnails={lastAdded?.thumbUrl ? [lastAdded.thumbUrl] : []}
+        subtitle={lastAdded?.variant || ''}
+        onDismiss={() => setShowCartDock(false)}
+      />
 
       {toast && (
         <div className="fixed bottom-36 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-stone-900 text-white text-xs font-medium shadow-lg">

@@ -1,4 +1,6 @@
-import { adminApi } from './api/apiClient';
+import { API_BASE_URL, adminApi } from './api/apiClient';
+
+export const repairImageUrl = (img) => (img?.path ? `${API_BASE_URL}${img.path}` : null);
 
 export const REPAIR_STATUS_META = {
   received: { label: 'Received', color: 'bg-sky-50 text-sky-700 border-sky-200' },
@@ -44,6 +46,8 @@ export const ADVANCE_PAYMENT_MODE_LABELS = {
 
 export const adminRepairService = {
   list: (query) => adminApi.get('/admin/repairs', query),
+  getNextQueueNumber: () =>
+    adminApi.get('/admin/repairs/next-queue-number').then((d) => d.queueNumber),
   problemSuggestions: (search, limit = 15) =>
     adminApi
       .get('/admin/repairs/problem-suggestions', {
@@ -63,4 +67,8 @@ export const adminRepairService = {
     adminApi.post(`/admin/repairs/${encodeURIComponent(id)}/parts/request`, payload),
   receiveParts: (id, payload) =>
     adminApi.post(`/admin/repairs/${encodeURIComponent(id)}/parts/receive`, payload),
+  uploadImage: (id, slot, file) =>
+    adminApi.upload(`/admin/repairs/${encodeURIComponent(id)}/images/${encodeURIComponent(slot)}`, file).then((d) => d.repair),
+  removeImage: (id, slot) =>
+    adminApi.delete(`/admin/repairs/${encodeURIComponent(id)}/images/${encodeURIComponent(slot)}`).then((d) => d.repair),
 };

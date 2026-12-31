@@ -9,6 +9,7 @@ import { listLiveBanners, sendBannerImage } from '../services/banner.service.js'
 import { LEGAL_KEYS } from '../models/LegalDocument.js';
 import { sendProductImage } from '../services/productImage.service.js';
 import { sendRefurbishedImage } from '../services/refurbishedImage.service.js';
+import { sendRepairImage } from '../services/repairImage.service.js';
 import { sendVendorPaymentProof } from '../services/vendorPaymentProof.service.js';
 import { sendTicketAttachment } from '../services/ticketAttachment.service.js';
 import { sendCatalogImage } from '../services/catalogImage.service.js';
@@ -90,6 +91,11 @@ export const createApiRouter = (limiters) => {
   router.get('/refurbished-images/:key', (req, res) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Image not found');
     return sendRefurbishedImage(res, req.params.key);
+  });
+  // repair job card device photos by unguessable key (see services/repairImage.service.js)
+  router.get('/repair-images/:key', (req, res) => {
+    if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Image not found');
+    return sendRepairImage(res, req.params.key);
   });
   // customer photos by unguessable key (see services/customerPhoto.service.js)
   router.get('/customer-photos/:key', (req, res) => {

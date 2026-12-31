@@ -18,6 +18,21 @@ import {
 } from 'lucide-react';
 import { shopImageUrl, shopService, subscribeCartCount, getCachedCartCount } from '../../../services/shopService';
 import { formatINR } from '../../../utils/formatters';
+import { FloatingCartBar, FlyToCartLayer } from '../components/FlyToCartLayer';
+import { pickDefaultVariant, useFlyToCart } from '../hooks/useFlyToCart';
+
+const extractCartThumbs = (cart) => {
+  const seen = new Set();
+  const thumbs = [];
+  for (const item of [...(cart?.items ?? [])].reverse()) {
+    const url = shopImageUrl(item.imagePath);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    thumbs.push(url);
+    if (thumbs.length >= 3) break;
+  }
+  return thumbs;
+};
 
 const TABS = [
   { id: 'phones', label: 'Mobiles', icon: Smartphone },
@@ -75,13 +90,24 @@ export const ShopPage = () => {
   const [items, setItems] = useState(null);
   const [wishlistKeys, setWishlistKeys] = useState(new Set());
   const [cartCount, setCartCount] = useState(getCachedCartCount());
+  const [cartSubtotal, setCartSubtotal] = useState(0);
+  const [cartThumbs, setCartThumbs] = useState([]);
+  const [dockDismissed, setDockDismissed] = useState(false);
+  const [lastSubtitle, setLastSubtitle] = useState('');
   const [busyId, setBusyId] = useState(null);
   const [addedId, setAddedId] = useState(null);
   const [toast, setToast] = useState('');
+  const { flyingItems, bagPulse, launchFly, dockRef } = useFlyToCart();
 
   useEffect(() => {
     const unsub = subscribeCartCount(setCartCount);
-    shopService.getCart().catch(() => {});
+    shopService
+      .getCart()
+      .then((cart) => {
+        setCartSubtotal(Number(cart?.subtotal) || 0);
+        setCartThumbs(extractCartThumbs(cart));
+      })
+      .catch(() => {});
     shopService
       .listWishlist()
       .then((list) => setWishlistKeys(new Set(list.map((w) => `${w.itemType}:${w.refId}`))))
@@ -162,18 +188,28 @@ export const ShopPage = () => {
   const quickAddCart = async (e, product) => {
     e.stopPropagation();
     if (!product.inStock) return;
+    const picked = pickDefaultVariant(product);
+    if (picked.price <= 0) return;
+
+    const sourceEl = e.currentTarget.closest('article')?.querySelector('[data-product-img]');
+    const thumbUrl = shopImageUrl(product.primaryImage);
+    setDockDismissed(false);
+    setLastSubtitle(formatTitle(product.name));
+    launchFly(sourceEl, thumbUrl);
+
     setBusyId(product.id);
     try {
-      await shopService.addToCart({
+      const cart = await shopService.addToCart({
         itemType: product.itemType,
         refId: product.id,
-        variant: product.variant || product.variants?.[0] || '',
-        color: product.color || product.colors?.[0] || '',
+        variant: picked.variant,
+        color: picked.color,
         qty: 1,
       });
+      setCartSubtotal(Number(cart?.subtotal) || 0);
+      setCartThumbs(extractCartThumbs(cart));
       setAddedId(product.id);
       setTimeout(() => setAddedId((prev) => (prev === product.id ? null : prev)), 1200);
-      showToast('Added to cart');
     } catch (err) {
       showToast(err.message || 'Could not add to cart');
     } finally {
@@ -188,8 +224,10 @@ export const ShopPage = () => {
   const trust = TRUST_NOTES[activeTab] ?? TRUST_NOTES.phones;
   const TrustIcon = trust.icon;
 
+  const showCartBar = cartCount > 0 && !dockDismissed;
+
   return (
-    <div className="flex-1 flex flex-col bg-[#F7F3EF] w-full min-w-0 max-w-full overflow-x-hidden pb-6">
+    <div className={`flex-1 flex flex-col bg-[#F7F3EF] w-full min-w-0 max-w-full overflow-x-hidden ${showCartBar ? 'pb-28' : 'pb-6'}`}>
       {/* Polished Brand Header (#b55b1f) */}
       <header className="relative overflow-hidden bg-gradient-to-br from-[#c06526] via-[#b55b1f] to-[#8c4113] text-white px-4 pt-4 pb-3.5 space-y-3 shadow-[0_8px_24px_-8px_rgba(140,65,19,0.45)]">
         {/* Soft ambient glow */}
@@ -211,9 +249,9 @@ export const ShopPage = () => {
             className="relative w-10 h-10 rounded-full bg-white/18 hover:bg-white/28 border border-white/25 backdrop-blur-xs flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
             aria-label="Open cart"
           >
-            <ShoppingCart className="w-[18px] h-[18px]" />
+            <ShoppingCart className={`w-[18px] h-[18px] transition-transform ${bagPulse ? 'scale-125' : 'scale-100'}`} />
             {cartCount > 0 && (
-              <span className="absolute -top-1 -right-1 min-w-[19px] h-[19px] px-1 rounded-full bg-white text-[#b55b1f] text-[10px] font-black flex items-center justify-center tabular-nums shadow-sm">
+              <span className={`absolute -top-1 -right-1 min-w-[19px] h-[19px] px-1 rounded-full bg-white text-[#b55b1f] text-[10px] font-black flex items-center justify-center tabular-nums shadow-sm transition-transform ${bagPulse ? 'scale-125' : 'scale-100'}`}>
                 {cartCount}
               </span>
             )}
@@ -424,7 +462,8 @@ export const ShopPage = () => {
               const wished = wishlistKeys.has(`${p.itemType}:${p.id}`);
               const brandLabel = formatBrand(p.brand);
               const titleLabel = formatTitle(p.name);
-              const metaText = formatMeta(p.variant || p.variants?.[0], p.color || p.colors?.[0]);
+              const picked = pickDefaultVariant(p);
+              const metaText = formatMeta(picked.variant, picked.color);
               const isBusy = busyId === p.id;
               const isAdded = addedId === p.id;
 
@@ -435,7 +474,7 @@ export const ShopPage = () => {
                   className="group bg-white rounded-2xl ring-1 ring-stone-900/[0.06] shadow-[0_2px_10px_-4px_rgba(28,25,23,0.08)] hover:shadow-[0_10px_24px_-8px_rgba(28,25,23,0.16)] overflow-hidden flex flex-col cursor-pointer active:scale-[0.985] transition-all"
                 >
                   {/* Full-Bleed Clean Image Stage (no nested borders!) */}
-                  <div className="relative aspect-[1/1] bg-white flex items-center justify-center overflow-hidden">
+                  <div data-product-img className="relative aspect-[1/1] bg-white flex items-center justify-center overflow-hidden">
                     {img ? (
                       <img
                         src={img}
@@ -548,8 +587,21 @@ export const ShopPage = () => {
         )}
       </div>
 
+      <FlyToCartLayer flyingItems={flyingItems} />
+
+      <FloatingCartBar
+        show={showCartBar}
+        dockRef={dockRef}
+        bagPulse={bagPulse}
+        count={cartCount}
+        subtotal={cartSubtotal}
+        thumbnails={cartThumbs}
+        subtitle={lastSubtitle}
+        onDismiss={() => setDockDismissed(true)}
+      />
+
       {toast && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-stone-900 text-white text-xs font-medium shadow-lg">
+        <div className={`fixed left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-stone-900 text-white text-xs font-medium shadow-lg ${showCartBar ? 'bottom-36' : 'bottom-24'}`}>
           {toast}
         </div>
       )}

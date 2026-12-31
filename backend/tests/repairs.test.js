@@ -365,4 +365,129 @@ describe('Repairing & Service workflow', () => {
     expect(cJob.notes).toBeUndefined();
     expect(cJob.device.passcodeNote).toBeUndefined();
   });
+
+  it('uploads, streams, removes, and cleans up front, back, and optional extra device photos', async () => {
+    const created = (
+      await api()
+        .post('/api/v1/admin/repairs')
+        .set('Authorization', adminAuth)
+        .send({
+          customerId: customer.id,
+          device: { brand: 'Apple', model: 'iPhone 15' },
+          issue: { problem: 'Back glass crack' },
+        })
+        .expect(201)
+    ).body.data.repair;
+    const jobId = created.id;
+    expect(created.images).toEqual({ front: null, back: null, extra: null });
+
+    const png1x1 = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+
+    // Invalid slot rejected (422)
+    await api()
+      .post(`/api/v1/admin/repairs/${jobId}/images/side`)
+      .set('Authorization', adminAuth)
+      .set('Content-Type', 'application/octet-stream')
+      .send(png1x1)
+      .expect(422);
+
+    // Upload front, back, and optional extra photos
+    const frontRes = await api()
+      .post(`/api/v1/admin/repairs/${jobId}/images/front`)
+      .set('Authorization', adminAuth)
+      .set('Content-Type', 'application/octet-stream')
+      .send(png1x1)
+      .expect(200);
+    expect(frontRes.body.data.repair.images.front.path).toMatch(/^\/repair-images\/[a-f0-9]{32}$/);
+
+    const backRes = await api()
+      .post(`/api/v1/admin/repairs/${jobId}/images/back`)
+      .set('Authorization', adminAuth)
+      .set('Content-Type', 'application/octet-stream')
+      .send(png1x1)
+      .expect(200);
+    expect(backRes.body.data.repair.images.back.path).toMatch(/^\/repair-images\/[a-f0-9]{32}$/);
+
+    const extraRes = await api()
+      .post(`/api/v1/admin/repairs/${jobId}/images/extra`)
+      .set('Authorization', adminAuth)
+      .set('Content-Type', 'application/octet-stream')
+      .send(png1x1)
+      .expect(200);
+    expect(extraRes.body.data.repair.images.extra.path).toMatch(/^\/repair-images\/[a-f0-9]{32}$/);
+
+    // Streams publicly by unguessable key
+    const streamRes = await api()
+      .get(`/api/v1${frontRes.body.data.repair.images.front.path}`)
+      .expect(200);
+    expect(streamRes.headers['content-type']).toBe('image/png');
+
+    // Remove optional extra photo without affecting front/back
+    const delRes = await api()
+      .delete(`/api/v1/admin/repairs/${jobId}/images/extra`)
+      .set('Authorization', adminAuth)
+      .expect(200);
+    expect(delRes.body.data.repair.images.extra).toBeNull();
+    expect(delRes.body.data.repair.images.front).not.toBeNull();
+    expect(delRes.body.data.repair.images.back).not.toBeNull();
+
+    // Deleting job card succeeds and cleans up GridFS files
+    await api().delete(`/api/v1/admin/repairs/${jobId}`).set('Authorization', adminAuth).expect(200);
+    await api().get(`/api/v1${frontRes.body.data.repair.images.front.path}`).expect(404);
+  });
+
+  it('auto-generates required sequential daily queue numbers (Q-01, Q-02) and blocks clearing them', async () => {
+    const peek1 = (
+      await api().get('/api/v1/admin/repairs/next-queue-number').set('Authorization', adminAuth).expect(200)
+    ).body.data.queueNumber;
+    expect(peek1).toBe('Q-01');
+
+    // Peeking twice does not consume the sequence
+    const peekAgain = (
+      await api().get('/api/v1/admin/repairs/next-queue-number').set('Authorization', adminAuth).expect(200)
+    ).body.data.queueNumber;
+    expect(peekAgain).toBe('Q-01');
+
+    const j1 = (
+      await api()
+        .post('/api/v1/admin/repairs')
+        .set('Authorization', adminAuth)
+        .send({
+          customerId: customer.id,
+          device: { brand: 'Samsung', model: 'M34' },
+          issue: { problem: 'Mic issue' },
+        })
+        .expect(201)
+    ).body.data.repair;
+    expect(j1.queueNumber).toBe('Q-01');
+
+    const peek2 = (
+      await api().get('/api/v1/admin/repairs/next-queue-number').set('Authorization', adminAuth).expect(200)
+    ).body.data.queueNumber;
+    expect(peek2).toBe('Q-02');
+
+    const j2 = (
+      await api()
+        .post('/api/v1/admin/repairs')
+        .set('Authorization', adminAuth)
+        .send({
+          customerId: customer.id,
+          queueNumber: '',
+          device: { brand: 'Vivo', model: 'V30' },
+          issue: { problem: 'Speaker issue' },
+        })
+        .expect(201)
+    ).body.data.repair;
+    expect(j2.queueNumber).toBe('Q-02');
+
+    // Clearing an existing queueNumber on update is rejected (422)
+    await api()
+      .patch(`/api/v1/admin/repairs/${j1.id}`)
+      .set('Authorization', adminAuth)
+      .send({ queueNumber: null })
+      .expect(422);
+  });
 });

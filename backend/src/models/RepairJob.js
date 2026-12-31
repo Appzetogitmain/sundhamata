@@ -35,6 +35,19 @@ export const REPAIR_SUBMITTED_BY = Object.freeze(['customer', 'third_party']);
 export const REPAIR_TYPES = Object.freeze(['repair', 'inspection', 'warranty']);
 export const DATA_BACKUP_STATUSES = Object.freeze(['done', 'not_done', 'na']);
 export const ADVANCE_PAYMENT_MODES = Object.freeze(['cash', 'upi', 'other']);
+export const REPAIR_IMAGE_SLOTS = Object.freeze(['front', 'back', 'extra']);
+
+const repairImageSlotSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true },
+    fileId: { type: mongoose.Schema.Types.ObjectId, required: true },
+    contentType: { type: String, required: true },
+    size: { type: Number, required: true },
+    uploadedAt: { type: Date, required: true, default: Date.now },
+    uploadedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+  },
+  { _id: false }
+);
 
 const partSchema = new mongoose.Schema(
   {
@@ -154,6 +167,13 @@ const repairJobSchema = new mongoose.Schema(
     // Internal staff notes (never exposed to customers)
     notes: { type: String, trim: true, maxlength: 1000, default: null },
 
+    // Intake device photos (GridFS "repairImages"): front, back, and optional extra
+    images: {
+      front: { type: repairImageSlotSchema, default: null },
+      back: { type: repairImageSlotSchema, default: null },
+      extra: { type: repairImageSlotSchema, default: null },
+    },
+
     // Linked Sales invoice (Purchase) once billed through the existing Sales module
     purchaseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Purchase', default: null },
     invoiceNumber: { type: String, trim: true, default: null },
@@ -175,5 +195,8 @@ repairJobSchema.index(
 );
 repairJobSchema.index({ purchaseId: 1 }, { sparse: true });
 repairJobSchema.index({ 'partRequests.vendorId': 1 }, { sparse: true });
+repairJobSchema.index({ 'images.front.key': 1 }, { sparse: true });
+repairJobSchema.index({ 'images.back.key': 1 }, { sparse: true });
+repairJobSchema.index({ 'images.extra.key': 1 }, { sparse: true });
 
 export const RepairJob = mongoose.model('RepairJob', repairJobSchema);
