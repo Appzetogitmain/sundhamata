@@ -64,14 +64,14 @@ const HERO_SLIDES = [
 ];
 
 const QUICK_CATEGORIES = [
-  { id: 'new-mobiles', label: 'New Mobiles', icon: Smartphone, path: '/inquiry?type=mobile' },
+  { id: 'new-mobiles', label: 'New Mobiles', icon: Smartphone, path: '/shop?tab=phones' },
   {
     id: 'refurbished',
     label: 'Refurbished\nPhones',
     icon: RefreshCcw,
-    path: '/inquiry?type=mobile&condition=refurbished',
+    path: '/shop?tab=refurbished',
   },
-  { id: 'accessories', label: 'Accessories', icon: Headphones, path: '/inquiry?type=accessories' },
+  { id: 'accessories', label: 'Accessories', icon: Headphones, path: '/shop?tab=accessories' },
   { id: 'repair', label: 'Repair &\nService', icon: Wrench, path: '/inquiry?type=service' },
   { id: 'exchange', label: 'Exchange /\nBuyback', icon: Repeat2, path: '/inquiry?type=mobile&mode=exchange' },
   { id: 'offers', label: 'Offers &\nCoupons', icon: Tag, path: '/coupons' },
@@ -117,7 +117,7 @@ export const HomePage = () => {
   const handleSearch = (e) => {
     e.preventDefault();
     const q = searchQuery.trim();
-    navigate(q ? `/inquiry?q=${encodeURIComponent(q)}` : '/inquiry');
+    navigate(q ? `/shop?q=${encodeURIComponent(q)}` : '/shop');
   };
 
   return (

@@ -27,8 +27,8 @@ export const deleteVendorPaymentProofFiles = async (fileIds) => {
   for (const fileId of fileIds.filter(Boolean)) await deleteFileQuietly(fileId);
 };
 
-/** Uploads a payment proof image and appends it to the vendor's paymentProofs history. */
-export const attachVendorPaymentProof = async (vendorId, buffer, status, admin) => {
+/** Uploads a payment proof image and appends it to the vendor's paymentProofs history (and optionally links to a payment). */
+export const attachVendorPaymentProof = async (vendorId, buffer, status, admin, paymentId = null) => {
   const vendor = await Vendor.findById(vendorId);
   if (!vendor) throw ApiError.notFound('Vendor not found');
 
@@ -54,7 +54,7 @@ export const attachVendorPaymentProof = async (vendorId, buffer, status, admin) 
   const key = crypto.randomBytes(16).toString('hex');
   const upload = getBucket().openUploadStream(`${key}.${type.exts[0]}`, {
     contentType: type.mime,
-    metadata: { vendorId: String(vendorId), status: proofStatus },
+    metadata: { vendorId: String(vendorId), status: proofStatus, ...(paymentId ? { paymentId: String(paymentId) } : {}) },
   });
   await pipeline(Readable.from(buffer), upload);
   const fileId = upload.id;
@@ -69,6 +69,15 @@ export const attachVendorPaymentProof = async (vendorId, buffer, status, admin) 
       uploadedAt: new Date(),
       uploadedBy: admin._id,
     });
+    if (paymentId) {
+      const paymentEntry = vendor.payments?.id(paymentId);
+      if (paymentEntry) {
+        paymentEntry.proofId = fileId;
+        paymentEntry.proofKey = key;
+        paymentEntry.proofContentType = type.mime;
+        paymentEntry.proofSize = buffer.length;
+      }
+    }
     vendor.updatedBy = admin._id;
     await vendor.save();
   } catch (err) {

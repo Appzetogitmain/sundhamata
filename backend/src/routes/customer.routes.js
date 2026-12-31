@@ -15,6 +15,19 @@ import {
   customerListTicketsQuerySchema,
   ticketFeedbackSchema,
 } from '../validators/ticket.validators.js';
+import {
+  addCartItemSchema,
+  cancelOrderSchema,
+  createOrderSchema,
+  createSavedAddressSchema,
+  orderPreviewSchema,
+  recordOrderPaymentFailureSchema,
+  updateCartItemSchema,
+  updateSavedAddressSchema,
+  verifyOrderPaymentSchema,
+  wishlistBodySchema,
+} from '../validators/commerce.validators.js';
+import { paginationSchema } from '../validators/common.js';
 
 // Customers may not filter by another customerId: the controller always scopes to req.customer.
 const ownTransactionsQuerySchema = listTransactionsQuerySchema.omit({ customerId: true });
@@ -106,6 +119,42 @@ export const createCustomerRouter = () => {
     validate({ params: idParamsSchema, body: ticketFeedbackSchema }),
     customer.submitMyTicketFeedback
   );
+
+  // Wishlist, Cart & Online Orders
+  router.get('/wishlist', customer.listMyWishlist);
+  router.post('/wishlist', validate({ body: wishlistBodySchema }), customer.addMyWishlistItem);
+  router.delete('/wishlist', validate({ body: wishlistBodySchema }), customer.removeMyWishlistItem);
+
+  router.get('/cart', customer.getMyCart);
+  router.post('/cart/items', validate({ body: addCartItemSchema }), customer.addMyCartItem);
+  router.patch('/cart/items/:id', validate({ params: idParamsSchema, body: updateCartItemSchema }), customer.updateMyCartItem);
+  router.delete('/cart/items/:id', validate({ params: idParamsSchema }), customer.removeMyCartItem);
+  router.delete('/cart', customer.clearMyCart);
+
+  router.get('/payments/config', customer.getPaymentConfig);
+
+  router.post('/orders/preview', validate({ body: orderPreviewSchema }), customer.previewMyOrder);
+  router.post('/orders', validate({ body: createOrderSchema }), customer.createMyOrder);
+  router.get('/orders', validate({ query: z.object(paginationSchema) }), customer.listMyOrders);
+  router.get('/orders/:id', validate({ params: idParamsSchema }), customer.getMyOrder);
+  router.post('/orders/:id/payment/order', validate({ params: idParamsSchema }), customer.createMyOrderPayment);
+  router.post(
+    '/orders/:id/payment/verify',
+    validate({ params: idParamsSchema, body: verifyOrderPaymentSchema }),
+    customer.verifyMyOrderPayment
+  );
+  router.post(
+    '/orders/:id/payment/failed',
+    validate({ params: idParamsSchema, body: recordOrderPaymentFailureSchema }),
+    customer.failMyOrderPayment
+  );
+  router.post('/orders/:id/cancel', validate({ params: idParamsSchema, body: cancelOrderSchema }), customer.cancelMyOrder);
+
+  // Saved delivery addresses (multiple addresses with default synced to profile)
+  router.get('/addresses', customer.listMyAddresses);
+  router.post('/addresses', validate({ body: createSavedAddressSchema }), customer.addMyAddress);
+  router.patch('/addresses/:id', validate({ params: idParamsSchema, body: updateSavedAddressSchema }), customer.updateMyAddress);
+  router.delete('/addresses/:id', validate({ params: idParamsSchema }), customer.deleteMyAddress);
 
   return router;
 };

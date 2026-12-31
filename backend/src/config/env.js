@@ -48,6 +48,12 @@ const envSchema = z.object({
   // Empty = push is off (nothing is sent; device tokens are still saved).
   FIREBASE_SERVICE_ACCOUNT_PATH: z.string().default(''),
 
+  // Razorpay payment gateway (both empty = online payment gateway disabled).
+  RAZORPAY_KEY_ID: z.string().trim().default(''),
+  RAZORPAY_KEY_SECRET: z.string().trim().default(''),
+  // Optional webhook signing secret (Dashboard → Webhooks → Secret).
+  RAZORPAY_WEBHOOK_SECRET: z.string().trim().default(''),
+
   BCRYPT_ROUNDS: z.coerce.number().int().min(4).max(15).default(12),
 
   RATE_LIMIT_ENABLED: booleanFromString.default(true),
@@ -59,9 +65,16 @@ const envSchema = z.object({
 
 const parsed = envSchema
   .superRefine((v, ctx) => {
-    if (v.SMS_PROVIDER !== 'msg91') return;
-    for (const key of ['MSG91_AUTH_KEY', 'MSG91_OTP_TEMPLATE_ID']) {
-      if (!v[key]) ctx.addIssue({ code: 'custom', path: [key], message: `${key} is required when SMS_PROVIDER=msg91` });
+    if (v.SMS_PROVIDER === 'msg91') {
+      for (const key of ['MSG91_AUTH_KEY', 'MSG91_OTP_TEMPLATE_ID']) {
+        if (!v[key]) ctx.addIssue({ code: 'custom', path: [key], message: `${key} is required when SMS_PROVIDER=msg91` });
+      }
+    }
+    const hasKeyId = Boolean(v.RAZORPAY_KEY_ID);
+    const hasKeySecret = Boolean(v.RAZORPAY_KEY_SECRET);
+    if (hasKeyId !== hasKeySecret) {
+      const missing = hasKeyId ? 'RAZORPAY_KEY_SECRET' : 'RAZORPAY_KEY_ID';
+      ctx.addIssue({ code: 'custom', path: [missing], message: `${missing} is required when configuring Razorpay` });
     }
   })
   .safeParse(process.env);
@@ -92,6 +105,7 @@ export const env = Object.freeze({
   // Every OTP is DEV_OTP_CODE with the mock provider, and outside production unless real SMS
   // (MSG91) is on: a real SMS always carries a random code.
   useFixedOtp: raw.SMS_PROVIDER === 'mock' || (raw.NODE_ENV !== 'production' && raw.SMS_PROVIDER !== 'msg91'),
+  razorpayEnabled: Boolean(raw.RAZORPAY_KEY_ID && raw.RAZORPAY_KEY_SECRET),
   corsOrigins: splitOrigins(raw.CUSTOMER_FRONTEND_URL, raw.ADMIN_FRONTEND_URL),
   logLevel: raw.LOG_LEVEL ?? (raw.NODE_ENV === 'test' ? 'silent' : raw.NODE_ENV === 'production' ? 'info' : 'debug'),
 });

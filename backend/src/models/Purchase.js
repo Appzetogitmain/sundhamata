@@ -4,7 +4,7 @@ import mongoose from 'mongoose';
 export const INVOICE_COLLATION = Object.freeze({ locale: 'en', strength: 2 });
 export const MAX_WARRANTY_MONTHS = 120;
 
-export const PURCHASE_CATEGORIES = Object.freeze(['phones', 'accessories', 'service']);
+export const PURCHASE_CATEGORIES = Object.freeze(['phones', 'laptop', 'accessories', 'service']);
 export const PURCHASE_STATUSES = Object.freeze({ PURCHASED: 'Purchased', CANCELLED: 'Cancelled' });
 // "Finance": bought on a loan (Bajaj Finserv, HDB …) with the details in payment.finance.
 // "EMI" is kept for purchases recorded before finance details existed.
@@ -207,6 +207,31 @@ const purchaseSchema = new mongoose.Schema(
       default: null,
     },
 
+    // Frozen snapshot from the linked Online Order (e.g. Store Pickup / Home Delivery)
+    onlineOrder: {
+      type: new mongoose.Schema(
+        {
+          orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', required: true },
+          orderCode: { type: String, required: true, trim: true },
+          fulfillment: { type: String, enum: ['delivery', 'pickup'], required: true },
+          pickupDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/, default: null },
+          advancePercent: { type: Number, min: 0, max: 100, default: 0 },
+          advanceAmount: { type: Number, min: 0, default: 0 },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+
+    // Inventory stock deduction tracking for direct sales (so cancel/delete restores the exact units)
+    stockDeducted: { type: Boolean, default: false },
+    stockProductId: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null },
+    stockDeductedQty: { type: Number, min: 0, default: 0 },
+    stockVariantKey: {
+      variant: { type: String, trim: true, default: '' },
+      color: { type: String, trim: true, default: '' },
+    },
+
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },
   },
   { timestamps: true }
@@ -227,5 +252,6 @@ purchaseSchema.index({ 'productImage.key': 1 }, { sparse: true });
 purchaseSchema.index({ repairJobId: 1 }, { sparse: true });
 purchaseSchema.index({ refurbishedPhoneId: 1 }, { sparse: true });
 purchaseSchema.index({ exchangeRefurbishedPhoneId: 1 }, { sparse: true });
+purchaseSchema.index({ 'onlineOrder.orderId': 1 }, { sparse: true });
 
 export const Purchase = mongoose.model('Purchase', purchaseSchema);

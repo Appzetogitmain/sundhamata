@@ -10,6 +10,8 @@ import { ApiError } from '../utils/ApiError.js';
 import { buildPagination, containsRegex, paginated } from '../utils/query.js';
 import { buildSparePartsWhatsAppMessage, buildWhatsAppUrl } from '../utils/whatsapp.js';
 import { notifyCustomer } from './push.service.js';
+import { rememberBrandAndModels } from './category.service.js';
+import { syncBatchFromSourceReceive } from './partsBatch.service.js';
 
 const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
 
@@ -248,6 +250,7 @@ export const createRepairJob = async (input, admin) => {
   });
 
   const jobCode = formatRepairCode(job.jobNumber);
+  await rememberBrandAndModels([{ category: job.device?.type, brand: job.device?.brand, model: job.device?.model }]);
   notifyCustomer(customer._id, {
     title: `Repair Job ${jobCode} Created`,
     body: `We received your ${job.device.brand} ${job.device.model} for repair.`,
@@ -447,6 +450,9 @@ export const updateRepairJob = async (id, patch, admin) => {
 
   job.updatedBy = admin._id;
   await job.save();
+  if (patch.device?.brand || patch.device?.model || patch.device?.type) {
+    await rememberBrandAndModels([{ category: job.device?.type, brand: job.device?.brand, model: job.device?.model }]);
+  }
 
   const populated = await populateJob(RepairJob.findById(job._id)).lean();
   return serializeRepairJob(populated);
@@ -634,6 +640,32 @@ export const receiveRepairParts = async (id, { requestId, items }, admin) => {
       { _id: reqEntry.vendorId },
       { $inc: { currentBalance: totalVendorAmount } }
     );
+  }
+
+  if (reqEntry.batchId) {
+    const syncUpdates = reqEntry.parts.map((rp) => {
+      const checked = itemMap.get(rp.partId.toString());
+      if (!checked) return { partId: rp.partId, received: false };
+      const qty = Number(rp.qty) || 1;
+      const vendorCost = roundMoney(checked.vendorCost);
+      const customerPrice =
+        checked.customerPrice !== undefined ? roundMoney(checked.customerPrice) : vendorCost;
+      return {
+        partId: rp.partId,
+        received: true,
+        vendorCost,
+        vendorAmount: roundMoney(qty * vendorCost),
+        customerPrice,
+      };
+    });
+    await syncBatchFromSourceReceive({
+      batchId: reqEntry.batchId,
+      sourceType: 'repair',
+      sourceId: job._id,
+      updates: syncUpdates,
+      addedVendorAmount: totalVendorAmount,
+      adminId: admin._id,
+    });
   }
 
   const populated = await populateJob(RepairJob.findById(job._id)).lean();

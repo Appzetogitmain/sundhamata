@@ -72,6 +72,7 @@ const partRequestSchema = new mongoose.Schema(
     vendorCode: { type: String, trim: true, default: null },
     vendorName: { type: String, required: true, trim: true, maxlength: 100 },
     vendorMobile: { type: String, required: true, trim: true, maxlength: 20 },
+    batchId: { type: mongoose.Schema.Types.ObjectId, ref: 'PartsOrderBatch', default: null },
     parts: { type: [partRequestItemSchema], default: [] },
     receivedPartIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
     status: { type: String, enum: ['requested', 'partial', 'received'], default: 'requested' },
@@ -173,5 +174,6 @@ repairJobSchema.index(
   { unique: true, partialFilterExpression: { inquiryId: { $type: 'objectId' } } }
 );
 repairJobSchema.index({ purchaseId: 1 }, { sparse: true });
+repairJobSchema.index({ 'partRequests.vendorId': 1 }, { sparse: true });
 
 export const RepairJob = mongoose.model('RepairJob', repairJobSchema);

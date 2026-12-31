@@ -30,3 +30,10 @@ services:
       # needs a real SMS provider (see backend/src/services/sms/index.js).
       - key: SMS_PROVIDER
         value: console
+      # Razorpay online payments (set live/test keys in the Render dashboard).
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false

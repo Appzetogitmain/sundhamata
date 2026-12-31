@@ -12,6 +12,8 @@ import * as purchaseService from '../services/purchase.service.js';
 import * as pushService from '../services/push.service.js';
 import * as ticketService from '../services/ticket.service.js';
 import * as ticketAttachmentService from '../services/ticketAttachment.service.js';
+import * as commerceService from '../services/commerce.service.js';
+import * as savedAddressService from '../services/savedAddress.service.js';
 import { getSettings } from '../services/settings.service.js';
 import { sendCreated, sendSuccess } from '../utils/apiResponse.js';
 import { serializeCustomer, serializePublicStore, serializeTicket } from '../utils/serializers.js';
@@ -68,6 +70,100 @@ export const getMyLoyaltyTransaction = async (req, res) => {
 export const getStore = async (_req, res) => {
   const settings = await getSettings();
   sendSuccess(res, { data: { store: serializePublicStore(settings) } });
+};
+
+// ---- E-commerce: Wishlist, Cart & Orders
+
+export const listMyWishlist = async (req, res) => {
+  sendSuccess(res, { data: await commerceService.listWishlist(req.customer._id) });
+};
+
+export const addMyWishlistItem = async (req, res) => {
+  sendCreated(res, { data: await commerceService.addWishlistItem(req.customer._id, req.valid.body), message: 'Saved to wishlist' });
+};
+
+export const removeMyWishlistItem = async (req, res) => {
+  sendSuccess(res, { data: await commerceService.removeWishlistItem(req.customer._id, req.valid.body), message: 'Removed from wishlist' });
+};
+
+export const getMyCart = async (req, res) => {
+  sendSuccess(res, { data: await commerceService.getCart(req.customer._id) });
+};
+
+export const addMyCartItem = async (req, res) => {
+  sendCreated(res, { data: await commerceService.addCartItem(req.customer._id, req.valid.body), message: 'Added to cart' });
+};
+
+export const updateMyCartItem = async (req, res) => {
+  sendSuccess(res, { data: await commerceService.updateCartItem(req.customer._id, req.valid.params.id, req.valid.body) });
+};
+
+export const removeMyCartItem = async (req, res) => {
+  sendSuccess(res, { data: await commerceService.removeCartItem(req.customer._id, req.valid.params.id) });
+};
+
+export const clearMyCart = async (req, res) => {
+  sendSuccess(res, { data: await commerceService.clearCart(req.customer._id) });
+};
+
+export const previewMyOrder = async (req, res) => {
+  sendSuccess(res, { data: await commerceService.previewOrder(req.customer, req.valid.body) });
+};
+
+export const createMyOrder = async (req, res) => {
+  const order = await commerceService.createOrder(req.customer, req.valid.body);
+  sendCreated(res, { data: { order }, message: `Order ${order.orderCode} placed` });
+};
+
+export const listMyOrders = async (req, res) => {
+  sendSuccess(res, { data: await commerceService.listCustomerOrders(req.customer._id, req.valid.query) });
+};
+
+export const getMyOrder = async (req, res) => {
+  const order = await commerceService.getCustomerOrder(req.customer._id, req.valid.params.id);
+  sendSuccess(res, { data: { order } });
+};
+
+export const cancelMyOrder = async (req, res) => {
+  const order = await commerceService.cancelCustomerOrder(req.customer, req.valid.params.id, req.valid.body);
+  sendSuccess(res, { data: { order }, message: `Order ${order.orderCode} cancelled` });
+};
+
+export const getPaymentConfig = async (_req, res) => {
+  sendSuccess(res, { data: { onlinePayment: commerceService.getPaymentGatewayConfig() } });
+};
+
+export const createMyOrderPayment = async (req, res) => {
+  const session = await commerceService.createOrderPaymentSession(req.customer, req.valid.params.id);
+  sendCreated(res, { data: session, message: 'Payment order initialized' });
+};
+
+export const verifyMyOrderPayment = async (req, res) => {
+  const order = await commerceService.verifyOrderPayment(req.customer, req.valid.params.id, req.valid.body);
+  sendSuccess(res, { data: { order }, message: `Payment verified for ${order.orderCode}` });
+};
+
+export const failMyOrderPayment = async (req, res) => {
+  const order = await commerceService.recordOrderPaymentFailure(req.customer, req.valid.params.id, req.valid.body);
+  sendSuccess(res, { data: { order }, message: 'Payment failure recorded' });
+};
+
+// ---- Saved Delivery Addresses
+
+export const listMyAddresses = async (req, res) => {
+  sendSuccess(res, { data: await savedAddressService.listSavedAddresses(req.customer._id) });
+};
+
+export const addMyAddress = async (req, res) => {
+  sendCreated(res, { data: await savedAddressService.addSavedAddress(req.customer._id, req.valid.body), message: 'Address saved' });
+};
+
+export const updateMyAddress = async (req, res) => {
+  sendSuccess(res, { data: await savedAddressService.updateSavedAddress(req.customer._id, req.valid.params.id, req.valid.body), message: 'Address updated' });
+};
+
+export const deleteMyAddress = async (req, res) => {
+  sendSuccess(res, { data: await savedAddressService.deleteSavedAddress(req.customer._id, req.valid.params.id), message: 'Address removed' });
 };
 
 // ---- New-customer offer & coupons

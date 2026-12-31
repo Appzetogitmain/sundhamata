@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   CheckCircle2,
   ClipboardList,
+  MessageCircle,
   Plus,
   Receipt,
   ScanLine,
@@ -11,6 +12,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
+import { adminPartsBatchService } from '../../../services/adminPartsBatchService';
 import {
   ADVANCE_PAYMENT_MODE_LABELS,
   DATA_BACKUP_LABELS,
@@ -26,6 +28,7 @@ import { useToast } from '../context/ToastContext';
 import { UnlockField } from '../components/UnlockField';
 import { ProblemAutocomplete } from '../components/ProblemAutocomplete';
 import { AccessoriesPicker } from '../components/AccessoriesPicker';
+import { BrandAutocomplete, ModelAutocomplete } from '../components/BrandModelAutocomplete';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { parseRepairSlipQrValue } from '../../../utils/repairQr';
 
@@ -415,22 +418,25 @@ const CreateJobModal = ({ onClose, onCreated }) => {
             </div>
             <div className="space-y-1">
               <label className="font-medium text-stone-700">Brand *</label>
-              <input
+              <BrandAutocomplete
+                category={form.deviceType}
                 required
+                maxLength={40}
                 value={form.brand}
-                onChange={(e) => setForm((f) => ({ ...f, brand: e.target.value }))}
-                placeholder="e.g. Samsung, Apple"
-                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                onChange={(brand) => setForm((f) => ({ ...f, brand }))}
+                placeholder="e.g. Motorola, Samsung"
               />
             </div>
             <div className="space-y-1">
               <label className="font-medium text-stone-700">Model *</label>
-              <input
+              <ModelAutocomplete
+                category={form.deviceType}
+                brand={form.brand}
                 required
+                maxLength={80}
                 value={form.model}
-                onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))}
-                placeholder="e.g. Galaxy S23"
-                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                onChange={(model) => setForm((f) => ({ ...f, model }))}
+                placeholder="e.g. G45, Galaxy S23"
               />
             </div>
           </div>
@@ -652,6 +658,7 @@ export const RepairsPage = () => {
   const [search, setSearch] = useState(() => searchParams.get('search') ?? '');
   const [items, setItems] = useState([]);
   const [counts, setCounts] = useState({});
+  const [pendingPartsSummary, setPendingPartsSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
@@ -693,6 +700,13 @@ export const RepairsPage = () => {
       setLoading(false);
     }
   }, [status, search, showError]);
+
+  useEffect(() => {
+    adminPartsBatchService
+      .getPending('all')
+      .then((res) => setPendingPartsSummary(res?.counts ?? null))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(load, search ? 250 : 0);
@@ -754,6 +768,25 @@ export const RepairsPage = () => {
           );
         })}
       </div>
+
+      {pendingPartsSummary?.totalParts > 0 && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 text-emerald-900">
+            <MessageCircle className="w-4 h-4 text-emerald-700 shrink-0" />
+            <span>
+              <strong>{pendingPartsSummary.totalParts}</strong> pending vendor spare part{pendingPartsSummary.totalParts === 1 ? '' : 's'} across{' '}
+              <strong>{pendingPartsSummary.totalJobs}</strong> job{pendingPartsSummary.totalJobs === 1 ? '' : 's'} ready to send in one combined WhatsApp message.
+            </span>
+          </div>
+          <Link
+            to="/admin/parts-messages"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0"
+          >
+            <MessageCircle className="w-3.5 h-3.5" />
+            Send Combined WhatsApp →
+          </Link>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="bg-white rounded-xl border border-stone-200/80 shadow-2xs overflow-hidden">

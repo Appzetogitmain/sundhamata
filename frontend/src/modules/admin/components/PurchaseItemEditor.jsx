@@ -5,6 +5,8 @@ import { formatDate, formatINR } from '../../../utils/formatters';
 import { formatFileSize, IMAGE_ACCEPT, validateImageFile } from '../../../utils/billFile';
 import { addMonthsToDate } from '../../../utils/purchaseDates';
 import { fillFromCatalog, ITEM_TYPES, itemWarrantyMonths, itemWarrantyValid } from '../../../utils/purchaseItems';
+import { VariantAutocomplete } from './VariantAutocomplete';
+import { BrandAutocomplete, ModelAutocomplete } from './BrandModelAutocomplete';
 
 const typeOf = (category) => ITEM_TYPES.find((t) => t.id === category) ?? ITEM_TYPES[0];
 
@@ -214,9 +216,24 @@ export const PurchaseItemEditor = ({ item, index, count, errors = {}, purchaseDa
                     {product.lastPrice ? (
                       <span className="block font-medium text-stone-700 tabular-nums">{formatINR(product.lastPrice)}</span>
                     ) : null}
-                    <span className="flex items-center justify-end gap-1 text-[10.5px] text-stone-400">
-                      <History className="w-3 h-3" />
-                      sold {product.timesSold}×
+                    <span className="flex items-center justify-end gap-1.5 text-[10.5px] text-stone-400">
+                      {product.category !== 'service' && product.trackStock !== false && (
+                        <span
+                          className={`px-1.5 py-0.2 rounded font-semibold tabular-nums ${
+                            product.stockStatus === 'out_of_stock'
+                              ? 'bg-rose-50 text-rose-700'
+                              : product.stockStatus === 'low_stock'
+                                ? 'bg-amber-50 text-amber-800'
+                                : 'bg-emerald-50 text-emerald-700'
+                          }`}
+                        >
+                          Stock: {product.totalStock ?? product.stockQty ?? 0}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-0.5">
+                        <History className="w-3 h-3" />
+                        sold {product.timesSold}×
+                      </span>
                     </span>
                   </span>
                 </button>
@@ -227,24 +244,25 @@ export const PurchaseItemEditor = ({ item, index, count, errors = {}, purchaseDa
 
         <div className="space-y-1">
           <label className="text-xs font-medium text-stone-700 block">{type.brand}</label>
-          <input
-            type="text"
+          <BrandAutocomplete
+            category={item.category}
             value={item.brand}
             maxLength={40}
-            onChange={(e) => onChange({ brand: e.target.value })}
-            placeholder="Auto-detected if empty"
+            onChange={(brand) => onChange({ brand })}
+            placeholder="Select or type brand"
             className={inputClass(false)}
           />
         </div>
 
         <div className="space-y-1">
           <label className="text-xs font-medium text-stone-700 block">{type.model}</label>
-          <input
-            type="text"
+          <ModelAutocomplete
+            category={item.category}
+            brand={item.brand}
             value={item.model}
             maxLength={80}
-            onChange={(e) => onChange({ model: e.target.value })}
-            placeholder="e.g. SM-S938B"
+            onChange={(model) => onChange({ model })}
+            placeholder="e.g. G45, SM-S938B"
             className={inputClass(false)}
           />
         </div>
@@ -252,15 +270,13 @@ export const PurchaseItemEditor = ({ item, index, count, errors = {}, purchaseDa
         {type.variant && (
         <div className="space-y-1">
           <label className="text-xs font-medium text-stone-700 block">Variant</label>
-          <input
-            type="text"
+          <VariantAutocomplete
             value={item.variant}
-            maxLength={80}
-            onChange={(e) => onChange({ variant: e.target.value })}
-            placeholder="e.g. 12GB + 256GB"
+            onChange={(variant) => onChange({ variant })}
+            extraSuggestions={item.catalog?.variants}
+            placeholder="e.g. 8GB/128GB"
             className={inputClass(false)}
           />
-          <Chips values={item.catalog?.variants} current={item.variant} onPick={(variant) => onChange({ variant })} />
         </div>
         )}
 
@@ -296,18 +312,50 @@ export const PurchaseItemEditor = ({ item, index, count, errors = {}, purchaseDa
         </div>
 
         <div className="space-y-1">
-          <label className="text-xs font-medium text-stone-700 block" htmlFor={`item-price-${item.key}`}>
-            Price (₹) *
-          </label>
-          <input
-            id={`item-price-${item.key}`}
-            type="number"
-            min="0"
-            value={item.price}
-            onChange={(e) => onChange({ price: e.target.value })}
-            placeholder="e.g. 124999"
-            className={`${inputClass(errors.price)} font-medium tabular-nums`}
-          />
+          <div className="flex items-center justify-between gap-2">
+            <label className="text-xs font-medium text-stone-700 block" htmlFor={`item-price-${item.key}`}>
+              {Number(item.quantity) > 1 ? `Total Price (₹, ${item.quantity} pcs) *` : 'Price (₹) *'}
+            </label>
+            {item.catalog && item.category !== 'service' && item.catalog.trackStock !== false && (
+              <span
+                className={`text-[10px] font-semibold tabular-nums px-1.5 py-0.2 rounded ${
+                  item.catalog.stockStatus === 'out_of_stock'
+                    ? 'bg-rose-50 text-rose-700'
+                    : item.catalog.stockStatus === 'low_stock'
+                      ? 'bg-amber-50 text-amber-800'
+                      : 'bg-emerald-50 text-emerald-700'
+                }`}
+              >
+                Stock: {item.catalog.totalStock ?? item.catalog.stockQty ?? 0}
+              </span>
+            )}
+          </div>
+          <div className="flex gap-2">
+            <input
+              id={`item-price-${item.key}`}
+              type="number"
+              min="0"
+              value={item.price}
+              onChange={(e) => onChange({ price: e.target.value })}
+              placeholder="e.g. 124999"
+              className={`${inputClass(errors.price)} font-medium tabular-nums`}
+            />
+            {(item.category === 'accessories' || item.category === 'laptop') && (
+              <div className="w-16 shrink-0">
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  step="1"
+                  value={item.quantity ?? '1'}
+                  onChange={(e) => onChange({ quantity: e.target.value })}
+                  title="Quantity to deduct from stock"
+                  aria-label={`Quantity for product ${index + 1}`}
+                  className={`${inputClass(false)} tabular-nums text-center`}
+                />
+              </div>
+            )}
+          </div>
           {errors.price && <p className="text-[11px] text-rose-600">{errors.price}</p>}
         </div>
 

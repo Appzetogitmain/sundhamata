@@ -1,5 +1,6 @@
 // Explicit allow-list serializers: only fields listed here ever leave the API.
 import { ROLE_LABELS } from '../config/permissions.js';
+import { toHeaderCategory } from '../models/CatalogBrand.js';
 import { THEME_COLOR_KEYS, welcomeVouchersOf } from '../models/StoreSettings.js';
 import {
   formatTicketCode,
@@ -140,6 +141,16 @@ export const serializePurchase = (p, { audience = 'admin' } = {}) => {
           conditionNotes: p.exchange.conditionNotes ?? null,
           exchangeValue: p.exchange.exchangeValue ?? 0,
           netPayable: p.exchange.netPayable ?? 0,
+        }
+      : null,
+    onlineOrder: p.onlineOrder?.orderId
+      ? {
+          orderId: idOf(p.onlineOrder.orderId),
+          orderCode: p.onlineOrder.orderCode,
+          fulfillment: p.onlineOrder.fulfillment,
+          pickupDate: p.onlineOrder.pickupDate ?? null,
+          advancePercent: p.onlineOrder.advancePercent ?? 0,
+          advanceAmount: p.onlineOrder.advanceAmount ?? 0,
         }
       : null,
     category: p.category,
@@ -364,11 +375,44 @@ export const serializeProduct = (p) => ({
   category: p.category,
   brand: p.brand ?? null,
   model: p.model ?? null,
+  headerCategory: toHeaderCategory(p.category),
+  brandId: p.brandId ? idOf(p.brandId) : null,
+  modelId: p.modelId ? idOf(p.modelId) : null,
   hsn: p.hsn ?? null,
   variants: p.variants ?? [],
   colors: p.colors ?? [],
   lastPrice: p.lastPrice ?? null,
   warrantyMonths: p.warrantyMonths ?? null,
+  showInApp: Boolean(p.showInApp),
+  isFeatured: Boolean(p.isFeatured),
+  sellingPrice: p.sellingPrice ?? null,
+  mrp: p.mrp ?? null,
+  sku: p.sku ?? null,
+  costPrice: p.costPrice ?? null,
+  lowStockThreshold: p.lowStockThreshold ?? 3,
+  stockQty: p.stockQty ?? 0,
+  totalStock: (p.variantPricing?.length ?? 0) > 0
+    ? p.variantPricing.reduce((sum, vp) => sum + (Number(vp.stockQty) || 0), 0)
+    : (p.stockQty ?? 0),
+  trackStock: p.trackStock !== false,
+  stockStatus: (() => {
+    if (p.category === 'service' || p.trackStock === false) return 'untracked';
+    const qty = (p.variantPricing?.length ?? 0) > 0
+      ? p.variantPricing.reduce((sum, vp) => sum + (Number(vp.stockQty) || 0), 0)
+      : (p.stockQty ?? 0);
+    if (qty <= 0) return 'out_of_stock';
+    if (qty <= (p.lowStockThreshold ?? 3)) return 'low_stock';
+    return 'in_stock';
+  })(),
+  shortDescription: p.shortDescription ?? null,
+  highlights: p.highlights ?? [],
+  variantPricing: (p.variantPricing ?? []).map((vp) => ({
+    variant: vp.variant ?? '',
+    color: vp.color ?? '',
+    price: vp.price,
+    mrp: vp.mrp ?? null,
+    stockQty: vp.stockQty ?? 0,
+  })),
   timesSold: p.timesSold ?? 0,
   lastSoldAt: p.lastSoldAt ?? null,
   images: {
@@ -376,6 +420,15 @@ export const serializeProduct = (p) => ({
     back: serializeCatalogSlot(p.images?.back),
     infographic: serializeCatalogSlot(p.images?.infographic),
   },
+  colorImages: (p.colorImages ?? []).map((entry) => ({
+    color: entry.color,
+    colorKey: entry.colorKey,
+    images: {
+      front: serializeCatalogSlot(entry.images?.front),
+      back: serializeCatalogSlot(entry.images?.back),
+      infographic: serializeCatalogSlot(entry.images?.infographic),
+    },
+  })),
   source: p.source,
 });
 

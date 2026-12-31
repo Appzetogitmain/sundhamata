@@ -18,16 +18,20 @@ import {
   ScanLine,
   Loader2,
   Repeat2,
+  Store,
   Wrench,
 } from 'lucide-react';
 import { customerService } from '../../../services/customerService';
 import { adminInquiryService } from '../../../services/adminInquiryService';
+import { adminOrderService } from '../../../services/adminOrderService';
 import { adminRepairService } from '../../../services/adminRepairService';
 import { adminRefurbishedService } from '../../../services/adminRefurbishedService';
 import { adminCouponService } from '../../../services/adminCouponService';
 import { couponDiscountFor, describeDiscount, describeMinimum, eligibleAmountFor } from '../../../utils/coupons';
 import { QrScannerModal } from '../components/QrScannerModal';
 import { AccessoriesPicker } from '../components/AccessoriesPicker';
+import { VariantAutocomplete } from '../components/VariantAutocomplete';
+import { BrandAutocomplete, ModelAutocomplete } from '../components/BrandModelAutocomplete';
 import { PurchaseItemEditor } from '../components/PurchaseItemEditor';
 import { CustomerAvatar, VerifiedTick } from '../../../components/CustomerAvatar';
 import { itemImeiError, itemWarrantyMonths, itemWarrantyValid, newPurchaseItem } from '../../../utils/purchaseItems';
@@ -35,7 +39,7 @@ import { FINANCE_COMPANIES, PURCHASE_BY, addMonthsToDate as addMonths, describeE
 import { adminPurchaseService } from '../../../services/adminPurchaseService';
 import { adminSettingsService } from '../../../services/adminSettingsService';
 import { useToast } from '../context/ToastContext';
-import { formatINR, formatDate } from '../../../utils/formatters';
+import { formatINR, formatDate, formatCalendarDate } from '../../../utils/formatters';
 import { MAX_WARRANTY_MONTHS, toDateInputValue } from '../../../utils/purchaseDates';
 import { BILL_ACCEPT, BILL_HINT, formatFileSize, validateBillFile } from '../../../utils/billFile';
 
@@ -59,6 +63,8 @@ export const RecordPurchasePage = () => {
   const [linkedRepairJob, setLinkedRepairJob] = useState(null);
   const refurbishedId = searchParams.get('refurbishedId');
   const [linkedRefurbished, setLinkedRefurbished] = useState(null);
+  const onlineOrderId = searchParams.get('orderId');
+  const [linkedOrder, setLinkedOrder] = useState(null);
   const exchangeInquiryId = searchParams.get('exchangeInquiryId');
   const [linkedExchangeInquiry, setLinkedExchangeInquiry] = useState(null);
 
@@ -275,6 +281,50 @@ export const RecordPurchasePage = () => {
     };
   }, [refurbishedId, showError]);
 
+  // Pre-fill bill when navigating from Online Orders → "Generate Bill in Sales"
+  useEffect(() => {
+    if (!onlineOrderId) return;
+    let active = true;
+    adminOrderService
+      .get(onlineOrderId)
+      .then((ord) => {
+        if (!active) return;
+        setLinkedOrder(ord);
+        if (ord.customerId) {
+          setCustomerMode('existing');
+          customerService
+            .getCustomerById(ord.customerId)
+            .then((c) => active && setSelectedCustomer(c))
+            .catch(() => active && setSelectedCustomer({ id: ord.customerId, ...ord.customer }));
+        }
+        setInvoiceNumber((prev) => prev || `SM-${ord.orderCode.replace('ORD-', '')}`);
+        if (ord.items?.length) {
+          setItems(
+            ord.items.map((item) => ({
+              ...newPurchaseItem(),
+              category: item.category || 'phones',
+              name: item.name || '',
+              brand: item.brand || '',
+              model: item.model || '',
+              variant: item.variant || '',
+              color: item.color || '',
+              hsn: item.hsn || '',
+              quantity: String(item.qty > 0 ? item.qty : 1),
+              price: String(item.lineTotal ?? item.unitPrice ?? ''),
+              warrantyDuration: String(item.warrantyMonths > 0 ? item.warrantyMonths : 0),
+              warrantyUnit: 'months',
+            }))
+          );
+        }
+      })
+      .catch((err) => {
+        if (active) showError('Order Not Found', err.message || 'Could not load online order details.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [onlineOrderId, showError]);
+
   // Pre-fill bill when navigating from Leads → "Convert to Exchange Sale"
   useEffect(() => {
     if (!exchangeInquiryId) return;
@@ -345,18 +395,24 @@ export const RecordPurchasePage = () => {
     : 0;
   const couponBelowMinimum =
     appliedCoupon && (couponBase <= 0 || couponBase < (appliedCoupon.coupon.minBillAmount || 0));
-  const couponDiscount =
-    appliedCoupon && !couponOwnerMismatch && !couponBelowMinimum ? couponDiscountFor(appliedCoupon.coupon, couponBase) : 0;
+  const couponDiscount = linkedOrder
+    ? Math.round(Math.min(linkedOrder.pricing?.couponDiscount ?? 0, amountAfterDiscount) * 100) / 100
+    : appliedCoupon && !couponOwnerMismatch && !couponBelowMinimum
+      ? couponDiscountFor(appliedCoupon.coupon, couponBase)
+      : 0;
   const amountAfterCoupon = Math.max(0, amountAfterDiscount - couponDiscount);
 
   // Loyalty redemption preview (the server re-checks balance, minimum and bill limit)
   const availablePoints = selectedCustomer?.loyaltyPoints ?? 0;
-  const pointsToRedeem = Number(redeemPoints) || 0;
-  const redemptionValue = Math.round(pointsToRedeem * rupeeValuePerPoint * 100) / 100;
+  const pointsToRedeem = linkedOrder ? (linkedOrder.loyalty?.pointsRedeemed ?? 0) : (Number(redeemPoints) || 0);
+  const redemptionValue = linkedOrder
+    ? Math.round(Math.min(linkedOrder.pricing?.loyaltyDiscount ?? 0, amountAfterCoupon) * 100) / 100
+    : Math.round(pointsToRedeem * rupeeValuePerPoint * 100) / 100;
   const maxRedeemablePoints =
     rupeeValuePerPoint > 0 ? Math.min(availablePoints, Math.floor(amountAfterCoupon / rupeeValuePerPoint)) : 0;
   const canRedeem = rupeeValuePerPoint > 0 && availablePoints >= Math.max(minRedeemPoints, 1);
   const redemptionError = (() => {
+    if (linkedOrder) return '';
     if (!redeemPoints) return '';
     if (!Number.isInteger(pointsToRedeem) || pointsToRedeem < 0) return 'Enter whole points.';
     if (pointsToRedeem === 0) return '';
@@ -366,6 +422,8 @@ export const RecordPurchasePage = () => {
     return '';
   })();
   const finalAmount = Math.max(0, amountAfterCoupon - (redemptionError ? 0 : redemptionValue));
+  const orderPickupAdvance =
+    linkedOrder?.fulfillment === 'pickup' ? (linkedOrder.payment?.advanceAmount ?? 0) : 0;
   const numericExchangeValue = exchangeEnabled && !linkedRepairJob ? Number(exchangeForm.exchangeValue) || 0 : 0;
   const netPayable = Math.max(0, Math.round((finalAmount - numericExchangeValue) * 100) / 100);
 
@@ -537,6 +595,7 @@ export const RecordPurchasePage = () => {
             color: item.color,
             hsn: item.hsn.trim(),
             imei: item.imei.trim(),
+            quantity: item.category === 'phones' ? 1 : Math.max(1, Math.floor(Number(item.quantity) || 1)),
           },
           category: item.category,
           price: Number(item.price),
@@ -547,10 +606,11 @@ export const RecordPurchasePage = () => {
         finance: paymentMethod === 'Finance' ? finance : undefined,
         paymentStatus: 'Paid',
         discount: numericDiscount,
-        pointsToRedeem,
-        couponCode: appliedCoupon?.coupon.code,
+        pointsToRedeem: linkedOrder ? 0 : pointsToRedeem,
+        couponCode: linkedOrder ? undefined : appliedCoupon?.coupon.code,
         repairJobId: linkedRepairJob?.id,
         refurbishedPhoneId: linkedRefurbished?.id,
+        onlineOrderId: linkedOrder?.id,
         exchange: exchangeEnabled && !linkedRepairJob ? exchangeForm : undefined,
       });
 
@@ -589,6 +649,9 @@ export const RecordPurchasePage = () => {
 
       setSuccessRecord({ ...recorded, billStatus, imageStatus });
       showSuccess('Sale Added', `Invoice ${recorded.invoiceNumber} created.`);
+      if (recorded.stockWarnings?.length) {
+        showError('Stock Alert', recorded.stockWarnings.join(' '));
+      }
     } catch (err) {
       showError('Error', err.message || 'Unable to add sale.');
     } finally {
@@ -782,6 +845,30 @@ export const RecordPurchasePage = () => {
             className="text-emerald-800 font-semibold hover:underline cursor-pointer"
           >
             Back to Unit →
+          </button>
+        </div>
+      )}
+      {linkedOrder && (
+        <div className="rounded-xl border border-amber-300 bg-[#FFF8F3] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2 text-[#964917]">
+            <Store className="w-4 h-4 text-[#b55b1f] shrink-0" />
+            <span>
+              Billing <strong>{linkedOrder.fulfillment === 'pickup' ? 'Store Pickup' : 'Online Delivery'}</strong> Order{' '}
+              <strong className="font-mono">{linkedOrder.orderCode}</strong>
+              {linkedOrder.fulfillment === 'pickup' && linkedOrder.pickupDate && (
+                <> · Pickup Date: <strong>{formatCalendarDate(linkedOrder.pickupDate)}</strong></>
+              )}
+              {orderPickupAdvance > 0 && (
+                <> · 10% Online Advance: <strong>{formatINR(orderPickupAdvance)}</strong> ({linkedOrder.payment?.advanceStatus})</>
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate(`/admin/orders/${linkedOrder.id}`)}
+            className="text-[#964917] font-semibold hover:underline cursor-pointer"
+          >
+            Back to Order →
           </button>
         </div>
       )}
@@ -1037,10 +1124,15 @@ export const RecordPurchasePage = () => {
                     <span className="text-stone-500 font-normal">{selectedCustomer.phone || selectedCustomer.mobile}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center justify-end gap-2">
                   <span className="text-xs font-medium text-amber-700 bg-amber-50 border border-amber-200/60 px-2 py-0.5 rounded-md tabular-nums">
-                    {selectedCustomer.loyaltyPoints || 0} pts available
+                    {(selectedCustomer.loyaltyPoints || 0).toLocaleString('en-IN')} pts available
                   </span>
+                  {linkedOrder?.loyalty?.pointsRedeemed > 0 && (
+                    <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-md tabular-nums">
+                      {linkedOrder.loyalty.pointsRedeemed.toLocaleString('en-IN')} used in {linkedOrder.orderCode}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => setSelectedCustomer(null)}
@@ -1172,6 +1264,32 @@ export const RecordPurchasePage = () => {
 
             </div>
 
+            {linkedOrder?.fulfillment === 'pickup' && orderPickupAdvance > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-emerald-700 block">
+                    {linkedOrder.payment?.advancePercent || 10}% Online Advance ({linkedOrder.orderCode})
+                  </span>
+                  <div className="w-full px-3 py-2 bg-emerald-50/70 border border-emerald-200 rounded-lg font-semibold text-emerald-800 tabular-nums flex items-center justify-between gap-2">
+                    <span>− {formatINR(orderPickupAdvance)}</span>
+                    <span className={`text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-white border ${
+                      linkedOrder.payment?.advanceStatus === 'paid'
+                        ? 'border-emerald-200 text-emerald-700'
+                        : 'border-amber-200 text-amber-800'
+                    }`}>
+                      {linkedOrder.payment?.advanceStatus === 'paid' ? 'Paid' : 'Pending'}
+                    </span>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-stone-700 block">Balance Payable at Store</span>
+                  <div className="w-full px-3 py-2 bg-amber-50/70 border border-amber-200 rounded-lg font-semibold text-stone-900 tabular-nums">
+                    {formatINR(Math.max(0, netPayable - orderPickupAdvance))}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {linkedRepairJob && linkedRepairJob.totals?.advancePaid > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-1">
                 <div className="space-y-1">
@@ -1230,30 +1348,35 @@ export const RecordPurchasePage = () => {
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1">
                         <label className="font-medium text-stone-700 block">Old Brand *</label>
-                        <input
+                        <BrandAutocomplete
+                          category="mobile"
+                          maxLength={40}
                           value={exchangeForm.brand}
-                          onChange={setExchangeField('brand')}
-                          placeholder="e.g. Samsung"
+                          onChange={(brand) => setExchangeForm((prev) => ({ ...prev, brand }))}
+                          placeholder="e.g. Motorola, Samsung"
                           className={`w-full px-3 py-2 bg-white border rounded-lg focus:outline-hidden focus:border-indigo-600 ${formErrors['exchange.brand'] ? 'border-rose-400' : 'border-stone-300'}`}
                         />
                         {formErrors['exchange.brand'] && <p className="text-[11px] text-rose-600">{formErrors['exchange.brand']}</p>}
                       </div>
                       <div className="space-y-1">
                         <label className="font-medium text-stone-700 block">Old Model *</label>
-                        <input
+                        <ModelAutocomplete
+                          category="mobile"
+                          brand={exchangeForm.brand}
+                          maxLength={80}
                           value={exchangeForm.model}
-                          onChange={setExchangeField('model')}
-                          placeholder="e.g. Galaxy A52"
+                          onChange={(model) => setExchangeForm((prev) => ({ ...prev, model }))}
+                          placeholder="e.g. G45, Galaxy A52"
                           className={`w-full px-3 py-2 bg-white border rounded-lg focus:outline-hidden focus:border-indigo-600 ${formErrors['exchange.model'] ? 'border-rose-400' : 'border-stone-300'}`}
                         />
                         {formErrors['exchange.model'] && <p className="text-[11px] text-rose-600">{formErrors['exchange.model']}</p>}
                       </div>
                       <div className="space-y-1">
                         <label className="font-medium text-stone-700 block">Storage / Variant</label>
-                        <input
+                        <VariantAutocomplete
                           value={exchangeForm.variant}
-                          onChange={setExchangeField('variant')}
-                          placeholder="e.g. 6GB / 128GB"
+                          onChange={(variant) => setExchangeForm((prev) => ({ ...prev, variant }))}
+                          placeholder="e.g. 8GB/128GB"
                           className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg focus:outline-hidden focus:border-indigo-600"
                         />
                       </div>
@@ -1494,6 +1617,30 @@ export const RecordPurchasePage = () => {
               </div>
             )}
 
+            {linkedOrder ? (
+              <div className="rounded-lg border border-amber-200 bg-[#FFF8F3] p-3.5 space-y-1.5 text-xs">
+                <p className="font-medium text-[#964917] flex items-center gap-1.5">
+                  <Store className="w-3.5 h-3.5" />
+                  <span>Discounts carried over from {linkedOrder.orderCode}</span>
+                </p>
+                {couponDiscount > 0 && (
+                  <div className="flex justify-between text-stone-700">
+                    <span>Coupon ({linkedOrder.coupon?.code})</span>
+                    <span className="font-semibold text-emerald-700 tabular-nums">− {formatINR(couponDiscount)}</span>
+                  </div>
+                )}
+                {pointsToRedeem > 0 && (
+                  <div className="flex justify-between text-stone-700">
+                    <span>Loyalty Points Redeemed ({pointsToRedeem.toLocaleString('en-IN')} pts)</span>
+                    <span className="font-semibold text-emerald-700 tabular-nums">− {formatINR(redemptionValue)}</span>
+                  </div>
+                )}
+                {couponDiscount === 0 && pointsToRedeem === 0 && (
+                  <p className="text-stone-500">No coupon or loyalty points were applied at checkout on this order.</p>
+                )}
+              </div>
+            ) : (
+            <>
             {/* Customer coupon: QR from the app, a welcome voucher code, or an offer code from Admin → Coupons */}
             <div className="rounded-lg border border-brand-200/70 bg-brand-50/40 p-3.5 space-y-2 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1682,6 +1829,8 @@ export const RecordPurchasePage = () => {
                 <p className="text-[11px] text-rose-600">{redemptionError || formErrors.redeemPoints}</p>
               )}
             </div>
+            </>
+            )}
           </div>
 
           {/* Section 5: Bill / Invoice File (optional) */}
@@ -1903,6 +2052,19 @@ export const RecordPurchasePage = () => {
                     </div>
                   </>
                 )}
+              </div>
+            )}
+
+            {linkedOrder?.fulfillment === 'pickup' && orderPickupAdvance > 0 && (
+              <div className="pt-2.5 border-t border-amber-200 space-y-1.5 text-xs">
+                <div className="flex justify-between text-emerald-700">
+                  <span>Less: {linkedOrder.payment?.advancePercent || 10}% Online Advance ({linkedOrder.orderCode})</span>
+                  <span className="tabular-nums font-medium">− {formatINR(orderPickupAdvance)}</span>
+                </div>
+                <div className="flex justify-between font-semibold text-stone-900 pt-1 border-t border-stone-100">
+                  <span>Balance Payable at Store</span>
+                  <span className="tabular-nums">{formatINR(Math.max(0, netPayable - orderPickupAdvance))}</span>
+                </div>
               </div>
             )}
 

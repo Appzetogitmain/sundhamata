@@ -39,7 +39,7 @@ export const adminPurchaseService = {
    * server — any client estimate is display-only and never sent.
    * @param {{ items: Array<{ product, category, price, warranty }> }} bill
    */
-  async createPurchase({ customerId, newCustomer, couponCode, invoiceNumber, items, purchaseDate, paymentMethod, finance, paymentStatus = 'Paid', discount = 0, pointsToRedeem = 0, notes, repairJobId, refurbishedPhoneId, exchange }) {
+  async createPurchase({ customerId, newCustomer, couponCode, invoiceNumber, items, purchaseDate, paymentMethod, finance, paymentStatus = 'Paid', discount = 0, pointsToRedeem = 0, notes, repairJobId, refurbishedPhoneId, onlineOrderId, exchange }) {
     const data = await adminApi.post('/admin/purchases', {
       // An existing customer, or { mobile, name? } of someone who has not signed up yet
       ...(newCustomer ? { newCustomer } : { customerId }),
@@ -56,6 +56,7 @@ export const adminPurchaseService = {
             ...(product.color?.trim() ? { color: product.color.trim() } : {}),
             ...(identifier && IMEI_PATTERN.test(identifier) ? { imei: identifier } : {}),
             ...(identifier && !IMEI_PATTERN.test(identifier) ? { serialNumber: identifier } : {}),
+            quantity: Math.max(1, Math.min(100, Math.floor(Number(product.quantity) || 1))),
           },
           price: Number(price),
           ...(warranty ? { warranty: { duration: Number(warranty.duration), unit: warranty.unit } } : {}),
@@ -87,6 +88,7 @@ export const adminPurchaseService = {
       ...(notes ? { notes } : {}),
       ...(repairJobId ? { repairJobId } : {}),
       ...(refurbishedPhoneId ? { refurbishedPhoneId } : {}),
+      ...(onlineOrderId ? { onlineOrderId } : {}),
       ...(exchange
         ? {
             exchange: {
@@ -120,6 +122,7 @@ export const adminPurchaseService = {
       order: data.order,
       customerLoyaltyBalance: data.customerLoyaltyBalance,
       customerCreated: data.customerCreated,
+      stockWarnings: data.stockWarnings ?? [],
     };
   },
 

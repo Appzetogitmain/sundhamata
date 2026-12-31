@@ -12,6 +12,16 @@ import { sendRefurbishedImage } from '../services/refurbishedImage.service.js';
 import { sendVendorPaymentProof } from '../services/vendorPaymentProof.service.js';
 import { sendTicketAttachment } from '../services/ticketAttachment.service.js';
 import { sendCatalogImage } from '../services/catalogImage.service.js';
+import { listPublicVariants } from '../services/variant.service.js';
+import { getCategoryTree } from '../services/category.service.js';
+import * as catalogService from '../services/catalog.service.js';
+import {
+  catalogProductsQuerySchema,
+  catalogRefurbishedQuerySchema,
+} from '../validators/commerce.validators.js';
+import { idParamsSchema } from '../validators/common.js';
+import { validate } from '../middleware/validate.js';
+import { HEADER_CATEGORIES } from '../models/CatalogBrand.js';
 import { ApiError } from '../utils/ApiError.js';
 import { sendSuccess } from '../utils/apiResponse.js';
 import { createAdminRouter } from './admin.routes.js';
@@ -32,6 +42,28 @@ export const createApiRouter = (limiters) => {
 
   router.use('/auth', createAuthRouter(limiters));
   router.get('/store', getStore); // public: store contact details + loyalty rules
+  // public: active RAM/ROM variant presets for customer inquiries
+  router.get('/variants', async (_req, res) => sendSuccess(res, { data: { variants: await listPublicVariants() } }));
+  // public: active Category -> Brand -> Model hierarchy (optional ?category=mobile|laptop|accessories)
+  router.get('/categories/tree', async (req, res) => {
+    const raw = String(req.query.category ?? '').trim().toLowerCase();
+    const category = raw && HEADER_CATEGORIES.includes(raw) ? raw : undefined;
+    sendSuccess(res, { data: { categories: await getCategoryTree({ category, includeInactive: false }) } });
+  });
+
+  // public storefront catalog (published products & in-stock QC-passed refurbished phones)
+  router.get('/catalog/products', validate({ query: catalogProductsQuerySchema }), async (req, res) => {
+    sendSuccess(res, { data: await catalogService.listPublicProducts(req.valid.query) });
+  });
+  router.get('/catalog/products/:id', validate({ params: idParamsSchema }), async (req, res) => {
+    sendSuccess(res, { data: { product: await catalogService.getPublicProduct(req.valid.params.id) } });
+  });
+  router.get('/catalog/refurbished', validate({ query: catalogRefurbishedQuerySchema }), async (req, res) => {
+    sendSuccess(res, { data: await catalogService.listPublicRefurbished(req.valid.query) });
+  });
+  router.get('/catalog/refurbished/:id', validate({ params: idParamsSchema }), async (req, res) => {
+    sendSuccess(res, { data: { product: await catalogService.getPublicRefurbished(req.valid.params.id) } });
+  });
   // public: advertisement shown when the customer app opens (null = none), and its poster image
   router.get('/startup-ad', async (_req, res) => sendSuccess(res, { data: { ad: await getPublicAd() } }));
   // public: Home screen banners showing now, and their images

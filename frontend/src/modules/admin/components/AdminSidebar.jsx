@@ -1,13 +1,17 @@
-import React from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import React, { useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
   ShoppingBag,
+  ShoppingCart,
   Package,
+  FolderTree,
+  ChevronDown,
   TicketPercent,
   ScanLine,
   MessageSquareText,
+  MessageCircle,
   Megaphone,
   FileText,
   GalleryHorizontal,
@@ -34,14 +38,37 @@ export const AdminSidebar = ({
   onOpenLogoutModal,
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { admin } = useAdminAuth();
+  const isCategoriesRoute = location.pathname.startsWith('/admin/categories');
+  const activeCatTab = new URLSearchParams(location.search).get('tab') || 'all';
+  const [categoriesOpen, setCategoriesOpen] = useState(isCategoriesRoute);
+  const [wasCategoriesRoute, setWasCategoriesRoute] = useState(isCategoriesRoute);
+  if (isCategoriesRoute !== wasCategoriesRoute) {
+    setWasCategoriesRoute(isCategoriesRoute);
+    if (isCategoriesRoute) setCategoriesOpen(true);
+  }
+  const showCategoriesChildren = !isCollapsed && categoriesOpen;
 
   const navLinks = [
     { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/admin/customers', label: 'Customers', icon: Users },
     { to: '/admin/purchases', label: 'Sales', icon: ShoppingBag },
+    { to: '/admin/orders', label: 'Orders', icon: ShoppingCart },
+    { to: '/admin/parts-messages', label: 'WhatsApp Parts', icon: MessageCircle },
     { to: '/admin/scan', label: 'Scan Coupon', icon: ScanLine },
     { to: '/admin/products', label: 'Products', icon: Package },
+    {
+      to: '/admin/categories',
+      label: 'Categories',
+      icon: FolderTree,
+      children: [
+        { to: '/admin/categories', tab: 'all', label: 'All Categories' },
+        { to: '/admin/categories?tab=header', tab: 'header', label: 'Header Categories' },
+        { to: '/admin/categories?tab=brand', tab: 'brand', label: 'Brands' },
+        { to: '/admin/categories?tab=models', tab: 'models', label: 'Models' },
+      ],
+    },
     { to: '/admin/coupons', label: 'Coupons', icon: TicketPercent },
     { to: '/admin/leads', label: 'Leads', icon: MessageSquareText },
     { to: '/admin/banners', label: 'Banners', icon: GalleryHorizontal },
@@ -146,6 +173,88 @@ export const AdminSidebar = ({
       <nav className="flex-1 overflow-y-auto no-scrollbar px-2 py-1 space-y-1 text-xs">
         {navLinks.map((item) => {
           const Icon = item.icon;
+          if (item.children?.length) {
+            const expanded = item.to === '/admin/categories' ? showCategoriesChildren : false;
+            const parentActive = location.pathname.startsWith(item.to);
+            return (
+              <div key={item.to} className="space-y-1">
+                <button
+                  type="button"
+                  title={isCollapsed ? item.label : undefined}
+                  onClick={() => {
+                    if (isCollapsed) {
+                      navigate('/admin/categories');
+                      handleLinkClick();
+                      return;
+                    }
+                    setCategoriesOpen((prev) => !prev);
+                  }}
+                  className={`w-full flex items-center justify-between rounded-xl transition-colors cursor-pointer ${
+                    isCollapsed ? 'justify-center p-2.5' : 'px-2.5 py-2'
+                  } ${
+                    parentActive || expanded
+                      ? 'bg-sidebar-strong/10 text-sidebar-strong font-semibold'
+                      : 'text-sidebar-muted hover:text-sidebar-strong hover:bg-sidebar-strong/5 font-medium'
+                  }`}
+                >
+                  <span className={`flex items-center gap-2.5 min-w-0 ${isCollapsed ? 'justify-center' : ''}`}>
+                    <span
+                      className={`flex items-center justify-center shrink-0 rounded-lg transition-colors ${
+                        isCollapsed
+                          ? ''
+                          : parentActive || expanded
+                            ? 'w-7 h-7 bg-brand-600 text-white shadow-xs'
+                            : 'w-4 h-4'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          !isCollapsed && (parentActive || expanded) ? 'text-white' : 'text-sidebar-accent'
+                        }`}
+                      />
+                    </span>
+                    {!isCollapsed && <span className="truncate">{item.label}</span>}
+                  </span>
+                  {!isCollapsed && (
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-sidebar-accent shrink-0 transition-transform ${
+                        expanded ? 'rotate-180' : ''
+                      }`}
+                    />
+                  )}
+                </button>
+
+                {expanded && (
+                  <div className="pl-5 pr-1 py-0.5 space-y-0.5">
+                    {item.children.map((child) => {
+                      const childActive = isCategoriesRoute && activeCatTab === child.tab;
+                      return (
+                        <NavLink
+                          key={child.to}
+                          to={child.to}
+                          onClick={handleLinkClick}
+                          className={`relative flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition-colors ${
+                            childActive
+                              ? 'bg-sidebar-strong/10 text-sidebar-strong font-semibold'
+                              : 'text-sidebar-muted hover:text-sidebar-strong hover:bg-sidebar-strong/5 font-medium'
+                          }`}
+                        >
+                          {childActive && (
+                            <span
+                              className="w-0.5 h-4 rounded-full bg-brand-500 absolute left-0 top-1/2 -translate-y-1/2"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className="truncate">{child.label}</span>
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
           return (
             <NavLink
               key={item.to}

@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { logger } from '../config/logger.js';
-import { Customer, Purchase } from '../models/index.js';
+import { Customer, Order, Purchase } from '../models/index.js';
 import { LOYALTY_SOURCES, LOYALTY_TYPES } from '../models/LoyaltyTransaction.js';
 import { INVOICE_COLLATION, PURCHASE_STATUSES } from '../models/Purchase.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -19,9 +19,13 @@ import {
 } from './coupon.service.js';
 import { applyPointsChange } from './loyalty.service.js';
 import { learnFromPurchaseLines } from './product.service.js';
+import { rememberVariants } from './variant.service.js';
+import { rememberBrandAndModels } from './category.service.js';
 import { deleteProductImageFiles } from './productImage.service.js';
 import { notifyCustomer } from './push.service.js';
 import { linkRepairJobToPurchase, unlinkRepairJobPurchase } from './repair.service.js';
+import { linkOnlineOrderToPurchase, unlinkOnlineOrderPurchase } from './commerce.service.js';
+import { deductStockForSaleLine, restoreStockForSaleLine } from './inventory.service.js';
 import {
   createExchangeUnitFromPurchase,
   deleteExchangeUnitsForDeletedPurchase,
@@ -211,12 +215,33 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
     const discountPaise = allocate(toPaise(discount), pricePaise);
     const afterDiscount = pricePaise.map((p, i) => p - discountPaise[i]);
 
+    let linkedOrder = null;
+    if (input.onlineOrderId) {
+      linkedOrder = await Order.findById(input.onlineOrderId).session(session).lean();
+      if (!linkedOrder) throw ApiError.notFound('Linked online order not found');
+      if (linkedOrder.customerId.toString() !== customer._id.toString()) {
+        throw ApiError.unprocessable('Online order belongs to a different customer', [
+          { field: 'onlineOrderId', message: 'Online order belongs to a different customer' },
+        ]);
+      }
+      if (linkedOrder.status === 'cancelled') throw ApiError.conflict('Cannot bill a cancelled order');
+      if (linkedOrder.purchaseId) {
+        throw ApiError.conflict(`Order is already billed (${linkedOrder.invoiceNumber}).`);
+      }
+    }
+
     // Voucher / coupon: after the store discount, before points. Some vouchers only apply to
     // certain products (e.g. accessories), so only those lines count and get the discount.
+    // For bills linked to an Online Order, coupon & points were already applied/deducted at checkout.
     let coupon = null;
     let couponDiscount = 0;
     let couponLines = items.map(() => true);
-    if (input.couponCode) {
+    if (linkedOrder) {
+      if (linkedOrder.coupon?.code) {
+        coupon = { _id: linkedOrder.coupon.couponId ?? null, code: linkedOrder.coupon.code };
+        couponDiscount = roundMoney(Math.min(linkedOrder.pricing?.couponDiscount ?? 0, amountAfterDiscount));
+      }
+    } else if (input.couponCode) {
       ({ coupon, discount: couponDiscount, eligible: couponLines } = await prepareCouponForPurchase(
         {
           code: input.couponCode,
@@ -229,10 +254,16 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
     const amountAfterCoupon = roundMoney(amountAfterDiscount - couponDiscount);
 
     // Loyalty redemption: points come off the bill after the discount and coupon.
-    const pointsRedeemed = input.loyaltyRedemption?.points ?? 0;
-    const { rupeeValuePerPoint, minRedeemPoints } = settings.loyalty;
+    const orderPointsRedeemed = linkedOrder ? (linkedOrder.loyalty?.pointsRedeemed ?? 0) : 0;
+    const pointsRedeemed = linkedOrder ? orderPointsRedeemed : (input.loyaltyRedemption?.points ?? 0);
+    const { rupeeValuePerPoint: settingRate, minRedeemPoints } = settings.loyalty;
+    const rupeeValuePerPoint = linkedOrder
+      ? (linkedOrder.loyalty?.rupeeValuePerPoint ?? settingRate)
+      : settingRate;
     let loyaltyDiscount = 0;
-    if (pointsRedeemed > 0) {
+    if (linkedOrder) {
+      loyaltyDiscount = roundMoney(Math.min(linkedOrder.pricing?.loyaltyDiscount ?? 0, amountAfterCoupon));
+    } else if (pointsRedeemed > 0) {
       const redemptionError = (message) =>
         ApiError.unprocessable(message, [{ field: 'loyaltyRedemption.points', message }]);
       if (!(rupeeValuePerPoint > 0)) {
@@ -329,6 +360,37 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
     onRollback(() => Purchase.deleteMany({ 'order.id': orderId }));
     const first = lines[0];
 
+    // Deduct stock for direct sales (skip bills linked to an online order or refurbished unit,
+    // which already updated stock when the order was placed or via RefurbishedPhone status).
+    const stockWarnings = [];
+    if (!input.onlineOrderId && !input.refurbishedPhoneId) {
+      for (let i = 0; i < lines.length; i += 1) {
+        const lineDoc = lines[i];
+        const stockResult = await deductStockForSaleLine({
+          line: docs[i],
+          purchaseId: lineDoc._id,
+          invoiceNumber: input.invoiceNumber,
+          admin,
+          ctx,
+        });
+        if (stockResult.warning) stockWarnings.push(stockResult.warning);
+        if (stockResult.stockDeducted) {
+          await Purchase.updateOne(
+            { _id: lineDoc._id },
+            {
+              $set: {
+                stockDeducted: true,
+                stockProductId: stockResult.stockProductId,
+                stockDeductedQty: stockResult.stockDeductedQty,
+                stockVariantKey: stockResult.stockVariantKey,
+              },
+            },
+            { session }
+          );
+        }
+      }
+    }
+
     if (input.repairJobId) {
       const snap = await linkRepairJobToPurchase({
         repairJobId: input.repairJobId,
@@ -380,16 +442,35 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
       );
     }
 
-    if (coupon) await markCouponRedeemed({ coupon, purchaseId: first._id, admin }, ctx);
+    if (input.onlineOrderId) {
+      const orderSnap = await linkOnlineOrderToPurchase({
+        onlineOrderId: input.onlineOrderId,
+        customerId: customer._id,
+        purchaseId: first._id,
+        lineIds: lines.map((l) => l._id),
+        lineFinals: lines.map((l) => l.pricing.finalAmount),
+        invoiceNumber: input.invoiceNumber,
+        admin,
+        ctx,
+      });
+      await Purchase.updateMany(
+        { _id: { $in: lines.map((l) => l._id) } },
+        { $set: { onlineOrder: orderSnap } },
+        { session }
+      );
+    }
+
+    if (coupon && !linkedOrder) await markCouponRedeemed({ coupon, purchaseId: first._id, admin }, ctx);
 
     // App user + purchase at the store = verified (blue tick)
     await verifyAfterPurchase(customer, ctx);
 
     // One ledger entry per bill (not per product): spend first, then earn. The conditional
     // debit guarantees the balance never goes negative, even under concurrent bills.
+    // (Online orders already deducted redeemed points when placed.)
     let balance = customer.loyaltyPoints;
     const title = billTitle(items);
-    if (pointsRedeemed > 0) {
+    if (pointsRedeemed > 0 && !linkedOrder) {
       ({ balance } = await applyPointsChange(
         {
           customerId: customer._id,
@@ -431,6 +512,7 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
       pointsRedeemed,
       balance,
       customerCreated,
+      stockWarnings,
       totals: { subtotal, discount, couponDiscount, loyaltyDiscount, finalAmount },
     };
   });
@@ -447,8 +529,13 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
     'Purchase created'
   );
 
-  // Remember the products for next time (after the bill is safely saved)
+  // Remember the products, variants, and brand/model entries for next time (after the bill is safely saved)
   await learnFromPurchaseLines(result.lines);
+  await rememberVariants([...result.lines.map((l) => l.product?.variant), input.exchange?.variant]);
+  await rememberBrandAndModels([
+    ...result.lines.map((l) => ({ category: l.category, brand: l.product?.brand, model: l.product?.model })),
+    ...(input.exchange ? [{ category: 'mobile', brand: input.exchange.brand, model: input.exchange.model }] : []),
+  ]);
 
   // Backdated imports (seed) are history, not news
   if (!occurredAt) {
@@ -482,6 +569,7 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
     },
     customerLoyaltyBalance: result.balance,
     customerCreated: result.customerCreated,
+    stockWarnings: result.stockWarnings ?? [],
   };
 };
 
@@ -612,6 +700,16 @@ export const updatePurchase = async (id, { warranty, product, category, ...billP
     },
     'Purchase updated'
   );
+  if (product?.variant) await rememberVariants([product.variant]);
+  if (product?.brand || product?.model || category) {
+    await rememberBrandAndModels([
+      {
+        category: category ?? existing.category,
+        brand: product?.brand ?? existing.product?.brand,
+        model: product?.model ?? existing.product?.model,
+      },
+    ]);
+  }
   return getPurchaseForAdmin(id);
 };
 
@@ -713,7 +811,8 @@ export const cancelPurchase = async (id, reason, admin) => {
     );
 
     const earned = purchase.loyalty?.pointsEarned ?? 0;
-    const redeemed = purchase.loyalty?.pointsRedeemed ?? 0;
+    const isOnlineOrderBill = Boolean(purchase.onlineOrder?.orderId);
+    const redeemed = isOnlineOrderBill ? 0 : (purchase.loyalty?.pointsRedeemed ?? 0);
     const { reversed, shortfall } = await reversePoints(
       {
         customerId: purchase.customerId,
@@ -728,12 +827,21 @@ export const cancelPurchase = async (id, reason, admin) => {
       ctx
     );
 
+    if (!isOnlineOrderBill) {
+      await restoreStockForSaleLine({
+        purchase,
+        reason: `Sale cancelled (${purchase.invoiceNumber}): ${reason}`,
+        admin,
+        ctx,
+      });
+    }
+
     // The coupon used on this bill can be used again once the whole bill is cancelled
     const openLines = purchase.order?.id
       ? await Purchase.countDocuments({ 'order.id': purchase.order.id, status: PURCHASE_STATUSES.PURCHASED }).session(session)
       : 0;
     if (openLines === 0) {
-      await restoreCouponOfPurchase(purchase, ctx);
+      if (!isOnlineOrderBill) await restoreCouponOfPurchase(purchase, ctx);
       const billIds = purchase.order?.id
         ? (await Purchase.find({ 'order.id': purchase.order.id }, { _id: 1 }).session(session).lean()).map((l) => l._id)
         : [purchase._id];
@@ -800,12 +908,14 @@ export const deletePurchase = async (id, admin) => {
     let coupon = null;
     if (active.length) {
       const [first] = active;
+      const isOnlineOrderBill = Boolean(first.onlineOrder?.orderId);
       points = await reversePoints(
         {
           customerId: first.customerId,
           purchaseId: first._id,
           earned: total('pointsEarned'),
-          redeemed: refunded,
+          // Online orders keep their original redeemed points/coupon because the order itself remains active
+          redeemed: isOnlineOrderBill ? 0 : refunded,
           title: 'Bill Deleted',
           description: `Bill ${first.invoiceNumber}`,
           reason: 'Bill deleted by the store',
@@ -813,11 +923,22 @@ export const deletePurchase = async (id, admin) => {
         },
         ctx
       );
-      coupon = await restoreCouponOfPurchase(first, ctx);
+      if (!isOnlineOrderBill) coupon = await restoreCouponOfPurchase(first, ctx);
+      for (const activeLine of active) {
+        if (!activeLine.onlineOrder?.orderId) {
+          await restoreStockForSaleLine({
+            purchase: activeLine,
+            reason: `Bill deleted (${activeLine.invoiceNumber})`,
+            admin,
+            ctx,
+          });
+        }
+      }
     }
     const lineIds = lines.map((line) => line._id);
     await unlinkRepairJobPurchase({ purchaseIds: lineIds, ctx });
     await unlinkRefurbishedPurchase({ purchaseIds: lineIds, ctx });
+    await unlinkOnlineOrderPurchase({ purchaseIds: lineIds, ctx });
     const exchangeImageFileIds = await deleteExchangeUnitsForDeletedPurchase({ purchaseIds: lineIds, ctx });
     return { lines, refunded, ...points, couponRestored: Boolean(coupon), exchangeImageFileIds };
   });

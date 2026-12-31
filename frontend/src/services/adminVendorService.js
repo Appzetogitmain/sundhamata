@@ -39,15 +39,30 @@ export const VENDOR_PAYMENT_STATUS_META = {
   paid: { label: 'Paid', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
 };
 
+export const VENDOR_PAYMENT_MODE_OPTIONS = [
+  { value: 'upi', label: 'UPI' },
+  { value: 'cash', label: 'Cash' },
+  { value: 'bank_transfer', label: 'Bank Transfer' },
+  { value: 'cheque', label: 'Cheque' },
+  { value: 'card', label: 'Card' },
+  { value: 'other', label: 'Other' },
+];
+
 export const adminVendorService = {
   list: (query) => adminApi.get('/admin/vendors', query),
   get: (id) => adminApi.get(`/admin/vendors/${encodeURIComponent(id)}`).then((d) => d.vendor),
+  getImports: (id, query) =>
+    adminApi.get(`/admin/vendors/${encodeURIComponent(id)}/imports`, query),
   create: (payload) => adminApi.post('/admin/vendors', payload).then((d) => d.vendor),
   update: (id, payload) => adminApi.patch(`/admin/vendors/${encodeURIComponent(id)}`, payload).then((d) => d.vendor),
-  uploadPaymentProof: (id, file, status) =>
+  recordPayment: (id, payload) =>
+    adminApi.post(`/admin/vendors/${encodeURIComponent(id)}/payments`, payload),
+  uploadPaymentProof: (id, file, status, paymentId) =>
     adminApi
       .upload(
-        `/admin/vendors/${encodeURIComponent(id)}/payment-proof?status=${encodeURIComponent(status)}`,
+        `/admin/vendors/${encodeURIComponent(id)}/payment-proof?status=${encodeURIComponent(status)}${
+          paymentId ? `&paymentId=${encodeURIComponent(paymentId)}` : ''
+        }`,
         file
       )
       .then((d) => d.vendor),

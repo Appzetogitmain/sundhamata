@@ -20,6 +20,35 @@ import {
   updatePurchaseSchema,
 } from '../validators/purchase.validators.js';
 import { createProductSchema, listProductsQuerySchema, updateProductSchema } from '../validators/product.validators.js';
+import { createVariantSchema, listVariantsQuerySchema, updateVariantSchema } from '../validators/variant.validators.js';
+import {
+  categoryTreeQuerySchema,
+  createBrandSchema,
+  createModelSchema,
+  deleteBrandQuerySchema,
+  listBrandsQuerySchema,
+  listModelsQuerySchema,
+  updateBrandSchema,
+  updateModelSchema,
+} from '../validators/category.validators.js';
+import {
+  adminConvertOrderBillSchema,
+  adminListOrdersQuerySchema,
+  adminUpdateOrderStatusSchema,
+} from '../validators/commerce.validators.js';
+import {
+  adjustInventorySchema,
+  listInventoryQuerySchema,
+  listStockMovementsQuerySchema,
+  updateInventorySettingsSchema,
+} from '../validators/inventory.validators.js';
+import {
+  cancelPartsBatchSchema,
+  createPartsBatchSchema,
+  listPartsBatchesQuerySchema,
+  pendingPartsQuerySchema,
+  receivePartsBatchSchema,
+} from '../validators/partsBatch.validators.js';
 import { createOfferSchema, updateOfferSchema } from '../validators/offer.validators.js';
 import { updateSettingsSchema } from '../validators/settings.validators.js';
 import { changeOwnPasswordSchema, updateOwnAdminSchema } from '../validators/auth.validators.js';
@@ -42,7 +71,9 @@ import {
 } from '../validators/refurbished.validators.js';
 import {
   createVendorSchema,
+  listVendorImportsQuerySchema,
   listVendorsQuerySchema,
+  recordVendorPaymentSchema,
   updateVendorSchema,
 } from '../validators/vendor.validators.js';
 import { REFURBISHED_IMAGE_SLOTS } from '../models/RefurbishedPhone.js';
@@ -71,6 +102,11 @@ const refurbishedImageParamsSchema = z.object({
 });
 const catalogImageParamsSchema = z.object({
   id: objectIdSchema,
+  slot: z.enum(PRODUCT_IMAGE_SLOTS),
+});
+const catalogColorImageParamsSchema = z.object({
+  id: objectIdSchema,
+  color: z.string().trim().min(1).max(40),
   slot: z.enum(PRODUCT_IMAGE_SLOTS),
 });
 const couponCodeParamsSchema = z.object({ code: z.string().trim().min(1).max(40) });
@@ -123,6 +159,7 @@ export const createAdminRouter = () => {
 
   // Product catalog: learned from purchases, editable on the Products page
   router.get('/products', can(P.PURCHASES_READ), validate({ query: listProductsQuerySchema }), admin.listProducts);
+  router.get('/products/:id', can(P.PURCHASES_READ), validate({ params: idParamsSchema }), admin.getProduct);
   router.post('/products', can(P.PURCHASES_WRITE), validate({ body: createProductSchema }), admin.createProduct);
   router.patch(
     '/products/:id',
@@ -143,6 +180,109 @@ export const createAdminRouter = () => {
     can(P.PURCHASES_WRITE),
     validate({ params: catalogImageParamsSchema }),
     admin.deleteCatalogProductImage
+  );
+  router.post(
+    '/products/:id/colors/:color/images/:slot',
+    can(P.PURCHASES_WRITE),
+    validate({ params: catalogColorImageParamsSchema }),
+    rawImageUpload,
+    admin.uploadCatalogColorImage
+  );
+  router.delete(
+    '/products/:id/colors/:color/images/:slot',
+    can(P.PURCHASES_WRITE),
+    validate({ params: catalogColorImageParamsSchema }),
+    admin.deleteCatalogColorImage
+  );
+
+  // Reusable phone variant (RAM/ROM) presets
+  router.get('/variants', can(P.PURCHASES_READ), validate({ query: listVariantsQuerySchema }), admin.listVariants);
+  router.post('/variants', can(P.PURCHASES_WRITE), validate({ body: createVariantSchema }), admin.createVariant);
+  router.post('/variants/defaults', can(P.PURCHASES_WRITE), admin.restoreDefaultVariants);
+  router.patch(
+    '/variants/:id',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: updateVariantSchema }),
+    admin.updateVariant
+  );
+  router.delete('/variants/:id', can(P.PURCHASES_WRITE), validate({ params: idParamsSchema }), admin.deleteVariant);
+
+  // Category architecture: Header Category (mobile / laptop / accessories) -> Brand -> Model
+  router.get('/categories/tree', can(P.PURCHASES_READ), validate({ query: categoryTreeQuerySchema }), admin.getCategoryTree);
+  router.post('/categories/seed-defaults', can(P.PURCHASES_WRITE), admin.seedDefaultBrands);
+  router.get('/categories/brands', can(P.PURCHASES_READ), validate({ query: listBrandsQuerySchema }), admin.listCategoryBrands);
+  router.post('/categories/brands', can(P.PURCHASES_WRITE), validate({ body: createBrandSchema }), admin.createCategoryBrand);
+  router.patch(
+    '/categories/brands/:id',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: updateBrandSchema }),
+    admin.updateCategoryBrand
+  );
+  router.delete(
+    '/categories/brands/:id',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, query: deleteBrandQuerySchema }),
+    admin.deleteCategoryBrand
+  );
+  router.get('/categories/models', can(P.PURCHASES_READ), validate({ query: listModelsQuerySchema }), admin.listCategoryModels);
+  router.post('/categories/models', can(P.PURCHASES_WRITE), validate({ body: createModelSchema }), admin.createCategoryModels);
+  router.patch(
+    '/categories/models/:id',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: updateModelSchema }),
+    admin.updateCategoryModel
+  );
+  router.delete('/categories/models/:id', can(P.PURCHASES_WRITE), validate({ params: idParamsSchema }), admin.deleteCategoryModel);
+
+  // Consolidated WhatsApp Spare Parts Orders (multi-job single message)
+  router.get('/parts-batches/pending', can(P.PURCHASES_READ), validate({ query: pendingPartsQuerySchema }), admin.listPendingParts);
+  router.get('/parts-batches', can(P.PURCHASES_READ), validate({ query: listPartsBatchesQuerySchema }), admin.listPartsBatches);
+  router.post('/parts-batches', can(P.PURCHASES_WRITE), validate({ body: createPartsBatchSchema }), admin.createPartsBatch);
+  router.get('/parts-batches/:id', can(P.PURCHASES_READ), validate({ params: idParamsSchema }), admin.getPartsBatch);
+  router.post(
+    '/parts-batches/:id/receive',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: receivePartsBatchSchema }),
+    admin.receivePartsBatch
+  );
+  router.post(
+    '/parts-batches/:id/cancel',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: cancelPartsBatchSchema }),
+    admin.cancelPartsBatch
+  );
+
+  // Stock & Inventory (single-vendor stock management + audit ledger)
+  router.get('/inventory/summary', can(P.PURCHASES_READ), admin.getInventorySummary);
+  router.get('/inventory/movements', can(P.PURCHASES_READ), validate({ query: listStockMovementsQuerySchema }), admin.listStockMovements);
+  router.get('/inventory', can(P.PURCHASES_READ), validate({ query: listInventoryQuerySchema }), admin.listInventory);
+  router.post(
+    '/inventory/:id/adjust',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: adjustInventorySchema }),
+    admin.adjustInventory
+  );
+  router.patch(
+    '/inventory/:id/settings',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: updateInventorySettingsSchema }),
+    admin.updateInventorySettings
+  );
+
+  // Online store orders (e-commerce)
+  router.get('/orders', can(P.PURCHASES_READ), validate({ query: adminListOrdersQuerySchema }), admin.listOrders);
+  router.get('/orders/:id', can(P.PURCHASES_READ), validate({ params: idParamsSchema }), admin.getOrder);
+  router.patch(
+    '/orders/:id/status',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: adminUpdateOrderStatusSchema }),
+    admin.updateOrderStatus
+  );
+  router.post(
+    '/orders/:id/bill',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: adminConvertOrderBillSchema }),
+    admin.convertOrderToBill
   );
 
   // Coupon lookup before billing (the coupon itself is redeemed with `couponCode` on POST /purchases)
@@ -320,6 +460,12 @@ export const createAdminRouter = () => {
   router.get('/vendors', can(P.PURCHASES_READ), validate({ query: listVendorsQuerySchema }), admin.listVendors);
   router.post('/vendors', can(P.PURCHASES_WRITE), validate({ body: createVendorSchema }), admin.createVendor);
   router.get('/vendors/:id', can(P.PURCHASES_READ), validate({ params: idParamsSchema }), admin.getVendor);
+  router.get(
+    '/vendors/:id/imports',
+    can(P.PURCHASES_READ),
+    validate({ params: idParamsSchema, query: listVendorImportsQuerySchema }),
+    admin.getVendorImports
+  );
   router.patch(
     '/vendors/:id',
     can(P.PURCHASES_WRITE),
@@ -327,6 +473,12 @@ export const createAdminRouter = () => {
     admin.updateVendor
   );
   router.delete('/vendors/:id', can(P.PURCHASES_DELETE), validate({ params: idParamsSchema }), admin.deleteVendor);
+  router.post(
+    '/vendors/:id/payments',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: recordVendorPaymentSchema }),
+    admin.recordVendorPayment
+  );
   router.post(
     '/vendors/:id/payment-proof',
     can(P.PURCHASES_WRITE),

@@ -90,8 +90,10 @@ export const createRefurbishedSchema = z.strictObject({
     buyInPrice: money('Buy-in price'),
     refurbCosts: z.array(refurbCostSchema).max(30).default([]),
     sellingPrice: money('Selling price').default(0),
+    mrp: z.preprocess((v) => (v === '' || v === undefined ? null : v), money('MRP').nullable()).optional(),
   }),
-  status: z.enum(REFURBISHED_STATUSES.filter((s) => s !== 'sold')).default('qc_pending'),
+  showInApp: z.boolean().optional(),
+  status: z.enum(REFURBISHED_STATUSES.filter((s) => s !== 'sold' && s !== 'reserved')).default('qc_pending'),
   notes: optionalTextSchema(1000).optional(),
 });
 
@@ -118,8 +120,10 @@ export const updateRefurbishedSchema = z
         buyInPrice: money('Buy-in price').optional(),
         refurbCosts: z.array(refurbCostSchema).max(30).optional(),
         sellingPrice: money('Selling price').optional(),
+        mrp: z.preprocess((v) => (v === '' || v === undefined ? null : v), money('MRP').nullable()).optional(),
       })
       .optional(),
+    showInApp: z.boolean().optional(),
     status: z.enum(REFURBISHED_STATUSES.filter((s) => s !== 'sold')).optional(),
     notes: optionalTextSchema(1000).optional(),
   })

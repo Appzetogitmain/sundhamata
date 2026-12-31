@@ -13,6 +13,12 @@ import { LoyaltyAdminPage } from '../pages/LoyaltyAdminPage';
 import { ReportsPage } from '../pages/ReportsPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { ProductsPage } from '../pages/ProductsPage';
+import { ProductFormPage } from '../pages/ProductFormPage';
+import { InventoryPage } from '../pages/InventoryPage';
+import { CategoriesPage } from '../pages/CategoriesPage';
+import { OrdersPage } from '../pages/OrdersPage';
+import { OrderDetailPage } from '../pages/OrderDetailPage';
+import { PartsMessagesPage } from '../pages/PartsMessagesPage';
 import { OffersPage } from '../pages/OffersPage';
 import { LeadsPage } from '../pages/LeadsPage';
 import { AdvertisementPage } from '../pages/AdvertisementPage';
@@ -70,8 +76,32 @@ export const adminRoutes = [
         element: <PurchaseDetailPage />,
       },
       {
+        path: 'orders',
+        element: <OrdersPage />,
+      },
+      {
+        path: 'orders/:id',
+        element: <OrderDetailPage />,
+      },
+      {
         path: 'products',
         element: <ProductsPage />,
+      },
+      {
+        path: 'products/new',
+        element: <ProductFormPage />,
+      },
+      {
+        path: 'products/:id/edit',
+        element: <ProductFormPage />,
+      },
+      {
+        path: 'inventory',
+        element: <InventoryPage />,
+      },
+      {
+        path: 'categories',
+        element: <CategoriesPage />,
       },
       {
         path: 'coupons',
@@ -129,6 +159,10 @@ export const adminRoutes = [
         element: <RepairDetailPage />,
       },
       {
+        path: 'parts-messages',
+        element: <PartsMessagesPage />,
+      },
+      {
         path: 'refurbished',
         element: <RefurbishedPage />,
       },
@@ -156,7 +190,7 @@ export const adminRoutes = [
         path: 'helpdesk/:id',
         element: <TicketDetailPage />,
       },
-      ...EXTRA_ADMIN_MODULES.filter((mod) => mod.path !== 'services' && mod.path !== 'refurbished' && mod.path !== 'vendors' && mod.path !== 'helpdesk').map((mod) => ({
+      ...EXTRA_ADMIN_MODULES.filter((mod) => mod.path !== 'services' && mod.path !== 'refurbished' && mod.path !== 'inventory' && mod.path !== 'vendors' && mod.path !== 'helpdesk').map((mod) => ({
         path: mod.path,
         element: <ModuleWorkspacePage module={mod} />,
       })),

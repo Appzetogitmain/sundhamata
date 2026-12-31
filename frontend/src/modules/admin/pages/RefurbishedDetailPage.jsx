@@ -40,6 +40,8 @@ export const RefurbishedDetailPage = () => {
   const [buyInPrice, setBuyInPrice] = useState('0');
   const [refurbCosts, setRefurbCosts] = useState([]);
   const [sellingPrice, setSellingPrice] = useState('0');
+  const [mrp, setMrp] = useState('');
+  const [showInApp, setShowInApp] = useState(true);
   const [notes, setNotes] = useState('');
   const [editingCosting, setEditingCosting] = useState(false);
   const [serviceProducts, setServiceProducts] = useState([]);
@@ -65,6 +67,8 @@ export const RefurbishedDetailPage = () => {
     setBuyInPrice(String(u.pricing?.buyInPrice ?? 0));
     setRefurbCosts(u.pricing?.refurbCosts ?? []);
     setSellingPrice(String(u.pricing?.sellingPrice ?? 0));
+    setMrp(u.pricing?.mrp != null ? String(u.pricing.mrp) : '');
+    setShowInApp(u.showInApp !== false);
     setNotes(u.notes ?? '');
   }, []);
 
@@ -113,7 +117,9 @@ export const RefurbishedDetailPage = () => {
           buyInPrice: Number(buyInPrice) || 0,
           refurbCosts: cleanedCosts,
           sellingPrice: Number(sellingPrice) || 0,
+          mrp: mrp !== '' ? Number(mrp) : null,
         },
+        showInApp,
         notes: notes.trim() || null,
         ...(nextStatus ? { status: nextStatus } : {}),
       });
@@ -401,6 +407,11 @@ export const RefurbishedDetailPage = () => {
             <div>
               <h2 className="text-sm font-semibold text-stone-900">Device Photos</h2>
               <p className="text-[11px] text-stone-500">Front and Back side photos are required when adding a unit. The third photo is optional.</p>
+              {unit.status === 'in_stock' && (!unit.images?.front || !unit.images?.back) && (
+                <div className="mt-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 font-medium">
+                  This unit is <strong>In Stock</strong> in the Customer App, but Front/Back photo is missing. Upload photos below so customers see the real phone image.
+                </div>
+              )}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               {REFURBISHED_IMAGE_SLOTS.map((slot) => {
@@ -636,6 +647,14 @@ export const RefurbishedDetailPage = () => {
                     <label className="font-medium text-stone-700">Target Selling Price (₹)</label>
                     <input type="number" min="0" value={sellingPrice} onWheel={(e) => e.currentTarget.blur()} onChange={(e) => setSellingPrice(e.target.value)} className="w-full px-3 py-2 border border-stone-300 rounded-lg" />
                   </div>
+                  <div className="space-y-1">
+                    <label className="font-medium text-stone-700">Original MRP (₹, optional)</label>
+                    <input type="number" min="0" value={mrp} onWheel={(e) => e.currentTarget.blur()} onChange={(e) => setMrp(e.target.value)} placeholder="Shows % OFF in app" className="w-full px-3 py-2 border border-stone-300 rounded-lg" />
+                  </div>
+                  <label className="flex items-center gap-2 sm:col-span-2 pt-1 cursor-pointer text-stone-700">
+                    <input type="checkbox" checked={showInApp} onChange={(e) => setShowInApp(e.target.checked)} className="w-4 h-4 accent-brand-600" />
+                    <span className="font-medium">Show in Customer App storefront (when status is In Stock)</span>
+                  </label>
                 </div>
                 {refurbCosts.length > 0 && (
                   <div className="space-y-2 pt-2 border-t border-stone-100">

@@ -7,7 +7,9 @@ import { logger } from './config/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 import { createRateLimiters } from './middleware/rateLimiters.js';
 import { createApiRouter } from './routes/index.js';
+import { handleRazorpayWebhook } from './services/commerce.service.js';
 import { ApiError } from './utils/ApiError.js';
+import { sendSuccess } from './utils/apiResponse.js';
 
 /**
  * @param {{ rateLimits?: object, corsOrigins?: string[] }} [options] overrides for tests
@@ -45,6 +47,20 @@ export const createApp = (options = {}) => {
         res: (res) => ({ statusCode: res.statusCode }),
       },
     })
+  );
+
+  // Razorpay webhooks require the exact raw request body bytes for HMAC-SHA256 verification.
+  app.post(
+    '/api/v1/webhooks/razorpay',
+    express.raw({ type: 'application/json', limit: '200kb' }),
+    async (req, res, next) => {
+      try {
+        const result = await handleRazorpayWebhook(req.body, req.get('x-razorpay-signature'));
+        sendSuccess(res, { data: result, message: 'Webhook processed' });
+      } catch (err) {
+        next(err);
+      }
+    }
   );
 
   app.use(express.json({ limit: '100kb' }));

@@ -15,6 +15,12 @@ import { SupportPage } from '../pages/SupportPage';
 import { NewTicketPage } from '../pages/NewTicketPage';
 import { SupportDetailPage } from '../pages/SupportDetailPage';
 import { WishlistPage } from '../pages/WishlistPage';
+import { ShopPage } from '../pages/ShopPage';
+import { ProductDetailPage } from '../pages/ProductDetailPage';
+import { CartPage } from '../pages/CartPage';
+import { CheckoutPage } from '../pages/CheckoutPage';
+import { MyOrderDetailPage, MyOrdersPage } from '../pages/MyOrdersPage';
+import { AddressesPage } from '../pages/AddressesPage';
 import { PrivacyPage, TermsPage } from '../pages/LegalPages';
 
 /**
@@ -109,6 +115,10 @@ export const userRoutes = [
             element: <EditProfilePage />,
           },
           {
+            path: 'profile/addresses',
+            element: <AddressesPage />,
+          },
+          {
             path: 'coupons',
             element: <CouponsPage />,
           },
@@ -131,6 +141,30 @@ export const userRoutes = [
           {
             path: 'wishlist',
             element: <WishlistPage />,
+          },
+          {
+            path: 'shop',
+            element: <ShopPage />,
+          },
+          {
+            path: 'product/:kind/:id',
+            element: <ProductDetailPage />,
+          },
+          {
+            path: 'cart',
+            element: <CartPage />,
+          },
+          {
+            path: 'checkout',
+            element: <CheckoutPage />,
+          },
+          {
+            path: 'orders',
+            element: <MyOrdersPage />,
+          },
+          {
+            path: 'orders/:id',
+            element: <MyOrderDetailPage />,
           },
         ],
       },

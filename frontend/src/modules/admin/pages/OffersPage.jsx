@@ -8,10 +8,11 @@ import { useToast } from '../context/ToastContext';
 
 const CATEGORY_OPTIONS = [
   { value: 'phones', label: 'Mobiles' },
+  { value: 'laptop', label: 'Laptops' },
   { value: 'accessories', label: 'Accessories' },
   { value: 'service', label: 'Services' },
 ];
-const CATEGORY_NAMES = { phones: 'Mobiles', accessories: 'Accessories', service: 'Services' };
+const CATEGORY_NAMES = { phones: 'Mobiles', laptop: 'Laptops', accessories: 'Accessories', service: 'Services' };
 
 const AUDIENCES = [
   { value: 'all', label: 'All customers', hint: 'Anyone, also walk-ins who are not on the app' },

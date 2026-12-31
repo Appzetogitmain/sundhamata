@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useOutletContext } from 'react-router-dom';
 import {
   ShoppingBag,
+  Package,
   Sparkles,
   HelpCircle,
   MapPin,
@@ -216,6 +217,43 @@ export const ProfilePage = () => {
           </div>
 
           <div className="divide-y divide-stone-100 text-xs">
+            {/* Online Orders */}
+            <button
+              onClick={() => navigate('/orders')}
+              className="w-full px-3 py-2.5 flex items-center justify-between text-left hover:bg-stone-50 transition-colors group cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-6.5 h-6.5 rounded bg-orange-50 text-[#b55b1f] flex items-center justify-center">
+                  <Package className="w-3.5 h-3.5" />
+                </div>
+                <span className="font-semibold text-stone-800 group-hover:text-[#b55b1f] transition-colors">
+                  My Orders
+                </span>
+              </div>
+              <ChevronRight className="w-3.5 h-3.5 text-stone-400 group-hover:translate-x-0.5 transition-transform" />
+            </button>
+
+            {/* Saved Delivery Addresses */}
+            <button
+              onClick={() => navigate('/profile/addresses')}
+              className="w-full px-3 py-2.5 flex items-center justify-between text-left hover:bg-stone-50 transition-colors group cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="w-6.5 h-6.5 rounded bg-amber-50 text-[#b55b1f] flex items-center justify-center">
+                  <MapPin className="w-3.5 h-3.5" />
+                </div>
+                <div>
+                  <span className="font-semibold text-stone-800 group-hover:text-[#b55b1f] transition-colors block leading-tight">
+                    Saved Addresses
+                  </span>
+                  <span className="text-[10px] text-stone-400 block">
+                    {fullAddress ? 'Manage Home, Work & delivery addresses' : 'Add a delivery address for checkout'}
+                  </span>
+                </div>
+              </div>
+              <ChevronRight className="w-3.5 h-3.5 text-stone-400 group-hover:translate-x-0.5 transition-transform" />
+            </button>
+
             {/* Purchase History */}
             <button
               onClick={() => navigate('/purchases')}

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   VENDOR_CATEGORIES,
+  VENDOR_PAYMENT_MODES,
   VENDOR_PAYMENT_STATUSES,
   VENDOR_PAYMENT_TERMS,
   VENDOR_STATUSES,
@@ -86,4 +87,24 @@ export const listVendorsQuerySchema = z.object({
   search: searchSchema,
   status: z.enum(['all', ...VENDOR_STATUSES]).default('all'),
   category: z.enum(['all', ...VENDOR_CATEGORIES]).default('all'),
+});
+
+export const listVendorImportsQuerySchema = z.object({
+  ...paginationSchema,
+  sourceType: z.enum(['all', 'repair', 'refurbished']).default('all'),
+  status: z.enum(['all', 'requested', 'partial', 'received']).default('all'),
+  search: searchSchema,
+});
+
+export const recordVendorPaymentSchema = z.strictObject({
+  amount: z.coerce
+    .number({ error: 'Enter the payment amount' })
+    .positive('Payment amount must be greater than 0')
+    .max(MAX_AMOUNT, 'Amount is too large')
+    .transform((n) => Math.round(n * 100) / 100),
+  mode: z.enum(VENDOR_PAYMENT_MODES).default('upi'),
+  reference: optionalTextSchema(80).optional(),
+  note: optionalTextSchema(300).optional(),
+  paidAt: z.coerce.date().optional(),
+  paymentPin: z.string().trim().regex(/^\d{4,8}$/, 'Secret PIN must be 4 to 8 digits'),
 });

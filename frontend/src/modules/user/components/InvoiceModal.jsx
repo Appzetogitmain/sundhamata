@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Printer, Download, CheckCircle2, XCircle } from 'lucide-react';
-import { formatINR, formatLongDate } from '../../../utils/formatters';
+import { formatCalendarDate, formatINR, formatLongDate } from '../../../utils/formatters';
 import { useStoreInfo, formatStoreAddress } from '../hooks/useStoreInfo';
 import { BrandLogo } from './BrandLogo';
 
@@ -109,6 +109,22 @@ export const InvoiceModal = ({ isOpen, onClose, purchase, customer }) => {
                 {purchase.refurbished?.unitCode && (
                   <p className="text-[10.5px] font-semibold text-stone-700 mt-0.5">
                     Refurbished: <span className="font-mono">{purchase.refurbished.unitCode}</span> · Grade {purchase.refurbished.grade}
+                  </p>
+                )}
+                {purchase.onlineOrder?.fulfillment === 'pickup' && (
+                  <div className="mt-1 space-y-0.5">
+                    <span className="inline-block px-2 py-0.5 rounded bg-amber-50 border border-amber-300 font-bold text-[9.5px] uppercase tracking-wider text-amber-900">
+                      Store Pickup
+                    </span>
+                    <p className="text-[10px] font-semibold text-stone-700">
+                      Order: <span className="font-mono">{purchase.onlineOrder.orderCode}</span>
+                      {purchase.onlineOrder.pickupDate ? ` · Pickup: ${formatCalendarDate(purchase.onlineOrder.pickupDate)}` : ''}
+                    </p>
+                  </div>
+                )}
+                {purchase.onlineOrder?.fulfillment === 'delivery' && (
+                  <p className="text-[10.5px] font-semibold text-stone-700 mt-0.5">
+                    Online Order: <span className="font-mono">{purchase.onlineOrder.orderCode}</span> · Home Delivery
                   </p>
                 )}
                 <p className="text-[10.5px] text-stone-500 mt-0.5">
@@ -258,6 +274,20 @@ export const InvoiceModal = ({ isOpen, onClose, purchase, customer }) => {
                   <span>Grand Total:</span>
                   <span className="font-mono tabular-nums">{formatINR(totals.grand)}</span>
                 </div>
+                {purchase.onlineOrder?.fulfillment === 'pickup' && purchase.onlineOrder.advanceAmount > 0 && (
+                  <>
+                    <div className="w-56 flex justify-between text-[10.5px] text-emerald-700 font-semibold">
+                      <span>Advance ({purchase.onlineOrder.advancePercent || 10}% Online):</span>
+                      <span className="font-mono tabular-nums">−{formatINR(purchase.onlineOrder.advanceAmount)}</span>
+                    </div>
+                    <div className="w-56 flex justify-between text-[10.5px] text-stone-700 font-semibold">
+                      <span>Balance at Store Pickup:</span>
+                      <span className="font-mono tabular-nums">
+                        {formatINR(Math.max(0, totals.grand - purchase.onlineOrder.advanceAmount))}
+                      </span>
+                    </div>
+                  </>
+                )}
                 {purchase.exchange && (
                   <>
                     <div className="w-56 flex justify-between text-[10.5px] text-indigo-700 font-semibold gap-2">

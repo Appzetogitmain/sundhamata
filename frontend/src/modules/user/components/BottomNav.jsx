@@ -20,8 +20,13 @@ export const BottomNav = () => {
       id: 'shop',
       label: 'Shop',
       icon: ShoppingBag,
-      path: '/inquiry',
-      isActive: location.pathname.startsWith('/inquiry'),
+      path: '/shop',
+      isActive:
+        location.pathname.startsWith('/shop') ||
+        location.pathname.startsWith('/product') ||
+        location.pathname.startsWith('/cart') ||
+        location.pathname.startsWith('/checkout') ||
+        location.pathname.startsWith('/orders'),
     },
     {
       id: 'offers',

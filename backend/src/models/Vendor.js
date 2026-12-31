@@ -22,6 +22,15 @@ export const VENDOR_STATUSES = Object.freeze(['active', 'inactive']);
 
 export const VENDOR_PAYMENT_STATUSES = Object.freeze(['pending', 'partially_paid', 'paid']);
 
+export const VENDOR_PAYMENT_MODES = Object.freeze([
+  'upi',
+  'cash',
+  'bank_transfer',
+  'cheque',
+  'card',
+  'other',
+]);
+
 export const VENDOR_SEQUENCE = 'vendorCode';
 
 /** 1 → "VND-001", 1234 → "VND-1234" */
@@ -57,6 +66,26 @@ const paymentProofSchema = new mongoose.Schema(
   { _id: true }
 );
 
+const vendorPaymentSchema = new mongoose.Schema(
+  {
+    amount: { type: Number, required: true, min: 0.01 },
+    previousBalance: { type: Number, required: true },
+    newBalance: { type: Number, required: true },
+    statusAfter: { type: String, enum: VENDOR_PAYMENT_STATUSES, required: true },
+    mode: { type: String, enum: VENDOR_PAYMENT_MODES, default: 'upi' },
+    reference: { type: String, trim: true, maxlength: 80, default: null },
+    note: { type: String, trim: true, maxlength: 300, default: null },
+    paidAt: { type: Date, required: true, default: Date.now },
+    proofId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    proofKey: { type: String, default: null },
+    proofContentType: { type: String, default: null },
+    proofSize: { type: Number, default: null },
+    recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
+    recordedByName: { type: String, trim: true, maxlength: 80, default: null },
+  },
+  { _id: true }
+);
+
 const vendorSchema = new mongoose.Schema(
   {
     vendorNumber: { type: Number, required: true, unique: true, min: 1, immutable: true },
@@ -77,6 +106,7 @@ const vendorSchema = new mongoose.Schema(
     paymentTerms: { type: String, enum: VENDOR_PAYMENT_TERMS, default: 'immediate' },
     paymentStatus: { type: String, enum: VENDOR_PAYMENT_STATUSES, default: 'pending' },
     paymentProofs: { type: [paymentProofSchema], default: [] },
+    payments: { type: [vendorPaymentSchema], default: [] },
     currentBalance: { type: Number, default: 0 },
 
     status: { type: String, enum: VENDOR_STATUSES, default: 'active' },

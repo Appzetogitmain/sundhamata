@@ -14,6 +14,8 @@ import {
 import { formatDate, formatINR } from '../../../utils/formatters';
 import { useToast } from '../context/ToastContext';
 import { AccessoriesPicker } from '../components/AccessoriesPicker';
+import { VariantAutocomplete } from '../components/VariantAutocomplete';
+import { BrandAutocomplete, ModelAutocomplete } from '../components/BrandModelAutocomplete';
 import { customerService } from '../../../services/customerService';
 
 const capitalizeFirst = (value = '') =>
@@ -22,11 +24,11 @@ const capitalizeFirst = (value = '') =>
 const toTenDigits = (raw = '') => String(raw).replace(/\D/g, '').slice(-10);
 
 const TABS = [
+  { id: 'all', label: 'All' },
   { id: 'in_stock', label: 'In Stock' },
   { id: 'qc_pending', label: 'QC Pending' },
   { id: 'refurbishing', label: 'Refurbishing' },
   { id: 'sold', label: 'Sold' },
-  { id: 'all', label: 'All' },
 ];
 
 const EMPTY_FORM = {
@@ -291,15 +293,34 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
           <div className="grid sm:grid-cols-3 gap-3">
             <div className="space-y-1">
               <label className="font-medium text-stone-700">Brand *</label>
-              <input required value={form.brand} onChange={(e) => setForm((f) => ({ ...f, brand: e.target.value }))} placeholder="e.g. Apple, Samsung" className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600" />
+              <BrandAutocomplete
+                category="mobile"
+                required
+                maxLength={40}
+                value={form.brand}
+                onChange={(brand) => setForm((f) => ({ ...f, brand }))}
+                placeholder="e.g. Motorola, Apple, Samsung"
+              />
             </div>
             <div className="space-y-1">
               <label className="font-medium text-stone-700">Model *</label>
-              <input required value={form.model} onChange={(e) => setForm((f) => ({ ...f, model: e.target.value }))} placeholder="e.g. iPhone 13" className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600" />
+              <ModelAutocomplete
+                category="mobile"
+                brand={form.brand}
+                required
+                maxLength={80}
+                value={form.model}
+                onChange={(model) => setForm((f) => ({ ...f, model }))}
+                placeholder="e.g. G45, iPhone 13"
+              />
             </div>
             <div className="space-y-1">
               <label className="font-medium text-stone-700">Variant (RAM/ROM)</label>
-              <input value={form.variant} onChange={(e) => setForm((f) => ({ ...f, variant: e.target.value }))} placeholder="e.g. 128GB" className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600" />
+              <VariantAutocomplete
+                value={form.variant}
+                onChange={(variant) => setForm((f) => ({ ...f, variant }))}
+                placeholder="e.g. 8GB/128GB"
+              />
             </div>
           </div>
 
@@ -631,7 +652,7 @@ const AddRefurbishedModal = ({ onClose, onCreated }) => {
 export const RefurbishedPage = () => {
   const navigate = useNavigate();
   const { showError } = useToast();
-  const [status, setStatus] = useState('in_stock');
+  const [status, setStatus] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [items, setItems] = useState([]);

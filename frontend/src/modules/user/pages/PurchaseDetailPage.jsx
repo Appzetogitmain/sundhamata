@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Layers,
   CreditCard,
+  Store,
 } from 'lucide-react';
 import { Header } from '../components/Header';
 import { StatusBadge } from '../components/StatusBadge';
@@ -156,9 +157,17 @@ export const PurchaseDetailPage = () => {
                 {/* Main Product Info */}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center justify-between gap-1 mb-0.5">
-                    <span className="text-[9px] font-bold uppercase tracking-wider text-brand-700">
-                      {purchase.product.brand}
-                    </span>
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[9px] font-bold uppercase tracking-wider text-brand-700">
+                        {purchase.product.brand}
+                      </span>
+                      {purchase.onlineOrder?.fulfillment === 'pickup' && (
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900 text-[9px] font-bold uppercase tracking-wide">
+                          <Store className="w-2.5 h-2.5" />
+                          Store Pickup
+                        </span>
+                      )}
+                    </div>
                     <StatusBadge status={purchase.status} size="sm" />
                   </div>
 

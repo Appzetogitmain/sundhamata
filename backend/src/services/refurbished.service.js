@@ -8,9 +8,12 @@ import {
 } from '../models/RefurbishedPhone.js';
 import { formatVendorCode } from '../models/Vendor.js';
 import { deleteRefurbishedImageFiles } from './refurbishedImage.service.js';
+import { rememberVariants } from './variant.service.js';
+import { rememberBrandAndModels } from './category.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildPagination, containsRegex, paginated } from '../utils/query.js';
 import { buildSparePartsWhatsAppMessage, buildWhatsAppUrl } from '../utils/whatsapp.js';
+import { syncBatchFromSourceReceive } from './partsBatch.service.js';
 
 const roundMoney = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
@@ -18,6 +21,7 @@ const STATUS_LABELS = Object.freeze({
   qc_pending: 'QC Pending',
   refurbishing: 'Refurbishing',
   in_stock: 'In Stock',
+  reserved: 'Reserved (Online Order)',
   sold: 'Sold',
   returned: 'Returned',
   scrap: 'Scrap',
@@ -127,9 +131,10 @@ const computePricing = (pricing = {}, soldPrice = null) => {
   const refurbTotal = roundMoney(refurbCosts.reduce((sum, c) => sum + c.amount, 0));
   const totalCost = roundMoney(buyInPrice + refurbTotal);
   const sellingPrice = roundMoney(pricing.sellingPrice ?? 0);
+  const mrp = pricing.mrp != null ? roundMoney(pricing.mrp) : null;
   const expectedProfit = roundMoney(sellingPrice - totalCost);
   const actualProfit = soldPrice != null ? roundMoney(soldPrice - totalCost) : null;
-  return { buyInPrice, refurbCosts, refurbTotal, totalCost, sellingPrice, expectedProfit, actualProfit };
+  return { buyInPrice, refurbCosts, refurbTotal, totalCost, sellingPrice, mrp, expectedProfit, actualProfit };
 };
 
 export const serializeRefurbished = (u) => {
@@ -170,6 +175,7 @@ export const serializeRefurbished = (u) => {
       inquiryId: u.source?.inquiryId ? u.source.inquiryId.toString() : null,
     },
     pricing: p,
+    showInApp: u.showInApp !== false,
     partRequests: (u.partRequests ?? []).map(serializePartRequest),
     status: u.status,
     statusLabel: STATUS_LABELS[u.status] ?? u.status,
@@ -212,12 +218,7 @@ export const createRefurbished = async (input, admin) => {
     );
   }
   const unitNumber = await nextSequence(REFURBISHED_SEQUENCE);
-  const refurbCosts = (input.pricing?.refurbCosts ?? []).map((c) => ({
-    label: c.label.trim(),
-    amount: roundMoney(c.amount),
-    note: c.note ?? null,
-    at: new Date(),
-  }));
+  const refurbCosts = computeRefurbCosts(input.pricing?.refurbCosts ?? []);
 
   try {
     const doc = await RefurbishedPhone.create({
@@ -246,12 +247,16 @@ export const createRefurbished = async (input, admin) => {
         buyInPrice: roundMoney(input.pricing.buyInPrice),
         refurbCosts,
         sellingPrice: roundMoney(input.pricing.sellingPrice ?? 0),
+        mrp: input.pricing.mrp != null ? roundMoney(input.pricing.mrp) : null,
       },
+      showInApp: input.showInApp ?? true,
       status: input.status ?? 'qc_pending',
       notes: input.notes ?? null,
       createdBy: admin._id,
       updatedBy: admin._id,
     });
+    await rememberVariants([doc.variant]);
+    await rememberBrandAndModels([{ category: 'mobile', brand: doc.brand, model: doc.model }]);
     return serializeRefurbished(doc.toObject());
   } catch (err) {
     if (err?.code === 11000 && err?.keyPattern?.imei) {
@@ -364,9 +369,13 @@ export const updateRefurbished = async (id, patch, admin) => {
       if (v !== undefined) unit.source[k] = v;
     }
   }
+  if (patch.showInApp !== undefined) unit.showInApp = patch.showInApp;
   if (patch.pricing) {
     if (patch.pricing.buyInPrice !== undefined) unit.pricing.buyInPrice = roundMoney(patch.pricing.buyInPrice);
     if (patch.pricing.sellingPrice !== undefined) unit.pricing.sellingPrice = roundMoney(patch.pricing.sellingPrice);
+    if (patch.pricing.mrp !== undefined) {
+      unit.pricing.mrp = patch.pricing.mrp != null ? roundMoney(patch.pricing.mrp) : null;
+    }
     if (patch.pricing.refurbCosts !== undefined) {
       unit.pricing.refurbCosts = computeRefurbCosts(patch.pricing.refurbCosts, unit.pricing.refurbCosts ?? []);
     }
@@ -380,6 +389,10 @@ export const updateRefurbished = async (id, patch, admin) => {
       throw ApiError.conflict('A refurbished phone with this IMEI already exists');
     }
     throw err;
+  }
+  if (patch.variant !== undefined) await rememberVariants([unit.variant]);
+  if (patch.brand !== undefined || patch.model !== undefined) {
+    await rememberBrandAndModels([{ category: 'mobile', brand: unit.brand, model: unit.model }]);
   }
   return serializeRefurbished(unit.toObject());
 };
@@ -540,6 +553,32 @@ export const receiveRefurbishedParts = async (id, { requestId, items }, admin) =
       { _id: reqEntry.vendorId },
       { $inc: { currentBalance: totalVendorAmount } }
     );
+  }
+
+  if (reqEntry.batchId) {
+    const syncUpdates = reqEntry.parts.map((rp) => {
+      const checked = itemMap.get(rp.partId.toString());
+      if (!checked) return { partId: rp.partId, received: false };
+      const qty = Number(rp.qty) || 1;
+      const vendorCost = roundMoney(checked.vendorCost);
+      const customerPrice =
+        checked.customerPrice !== undefined ? roundMoney(checked.customerPrice) : vendorCost;
+      return {
+        partId: rp.partId,
+        received: true,
+        vendorCost,
+        vendorAmount: roundMoney(qty * vendorCost),
+        customerPrice,
+      };
+    });
+    await syncBatchFromSourceReceive({
+      batchId: reqEntry.batchId,
+      sourceType: 'refurbished',
+      sourceId: unit._id,
+      updates: syncUpdates,
+      addedVendorAmount: totalVendorAmount,
+      adminId: admin._id,
+    });
   }
 
   return {

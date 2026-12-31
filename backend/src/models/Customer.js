@@ -17,6 +17,25 @@ const customerSchema = new mongoose.Schema(
     address: { type: String, trim: true, maxlength: 250, default: null },
     city: { type: String, trim: true, maxlength: 80, default: null },
     pincode: { type: String, match: /^\d{6}$/, default: null },
+    // Multiple saved delivery addresses for e-commerce checkout (default stays synced with address/city/pincode)
+    savedAddresses: {
+      type: [
+        new mongoose.Schema(
+          {
+            label: { type: String, enum: ['Home', 'Work', 'Other'], default: 'Home' },
+            name: { type: String, required: true, trim: true, maxlength: 80 },
+            mobile: { type: String, required: true, trim: true, maxlength: 20 },
+            addressLine: { type: String, required: true, trim: true, maxlength: 250 },
+            city: { type: String, required: true, trim: true, maxlength: 80 },
+            state: { type: String, trim: true, maxlength: 80, default: null },
+            pincode: { type: String, required: true, match: /^\d{6}$/ },
+            isDefault: { type: Boolean, default: false },
+          },
+          { _id: true, timestamps: true }
+        ),
+      ],
+      default: [],
+    },
     profileImage: { type: String, trim: true, maxlength: 500, default: null },
     // Calendar dates stored at 00:00 UTC; always read/written as "YYYY-MM-DD".
     dob: { type: Date, default: null },

@@ -22,14 +22,17 @@ import {
   Paperclip,
   Image as ImageIcon,
   Layers,
+  Store,
 } from 'lucide-react';
 import { adminPurchaseService } from '../../../services/adminPurchaseService';
+import { InvoiceModal } from '../../user/components/InvoiceModal';
 import { StatusBadge } from '../components/StatusBadge';
+import { VariantAutocomplete } from '../components/VariantAutocomplete';
 import { describeEmi, emiSchedule, FINANCE_COMPANIES } from '../../../utils/finance';
 import { ConfirmationModal } from '../components/ConfirmationModal';
 import { DeleteSaleModal } from '../components/DeleteSaleModal';
 import { DetailsSkeleton } from '../components/SkeletonLoaders';
-import { formatINR, formatLongDate } from '../../../utils/formatters';
+import { formatCalendarDate, formatINR, formatLongDate } from '../../../utils/formatters';
 import {
   BILL_ACCEPT,
   BILL_HINT,
@@ -82,6 +85,7 @@ export const PurchaseDetailPage = () => {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [invoiceOpen, setInvoiceOpen] = useState(false);
 
   const fetchPurchase = async () => {
     setLoading(true);
@@ -291,11 +295,17 @@ export const PurchaseDetailPage = () => {
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>All Sales</span>
           </button>
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-xl sm:text-2xl font-semibold text-stone-900 tracking-tight font-mono">
               {purchase.invoiceNumber}
             </h1>
             <StatusBadge status={purchase.paymentStatus || 'Paid'} size="sm" />
+            {purchase.onlineOrder?.fulfillment === 'pickup' && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-amber-900 text-[10.5px] font-bold uppercase tracking-wide">
+                <Store className="w-3 h-3" />
+                Store Pickup
+              </span>
+            )}
           </div>
           <p className="text-xs text-stone-500 mt-1">
             Purchased on <span className="font-medium text-stone-700">{formatLongDate(purchase.purchaseDate)}</span>
@@ -309,6 +319,15 @@ export const PurchaseDetailPage = () => {
 
         {/* Action Buttons */}
         <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setInvoiceOpen(true)}
+            className="py-2 px-3.5 rounded-lg bg-ink-900 hover:bg-ink-800 text-white font-medium text-xs flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+          >
+            <FileText className="w-3.5 h-3.5 text-brand-200" />
+            <span>View Invoice</span>
+          </button>
+
           {!isCancelled && !isEditing && (
             <>
               <button
@@ -452,12 +471,11 @@ export const PurchaseDetailPage = () => {
 
             <div>
               <label className="block font-medium text-stone-700 mb-1">Variant</label>
-              <input
-                type="text"
+              <VariantAutocomplete
                 value={editProduct.variant}
-                maxLength={80}
-                onChange={(e) => setEditProduct((prev) => ({ ...prev, variant: e.target.value }))}
-                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-normal text-stone-900 focus:outline-hidden"
+                onChange={(variant) => setEditProduct((prev) => ({ ...prev, variant }))}
+                placeholder="e.g. 8GB/128GB"
+                className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg font-normal text-stone-900 focus:outline-hidden focus:border-brand-600"
               />
             </div>
 
@@ -744,6 +762,36 @@ export const PurchaseDetailPage = () => {
                   {formatINR(purchase.amount)}
                 </span>
               </div>
+
+              {purchase.onlineOrder && (
+                <div className="pt-3 mt-2 border-t border-amber-200 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-amber-800 font-semibold flex items-center gap-1">
+                      <Store className="w-3.5 h-3.5" />
+                      {purchase.onlineOrder.fulfillment === 'pickup' ? 'Store Pickup Order' : 'Online Delivery Order'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/admin/orders/${purchase.onlineOrder.orderId}`)}
+                      className="font-mono font-semibold text-brand-700 hover:underline cursor-pointer"
+                    >
+                      {purchase.onlineOrder.orderCode}
+                    </button>
+                  </div>
+                  {purchase.onlineOrder.pickupDate && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500">Pickup Date</span>
+                      <span className="font-medium text-stone-800">{formatCalendarDate(purchase.onlineOrder.pickupDate)}</span>
+                    </div>
+                  )}
+                  {purchase.onlineOrder.fulfillment === 'pickup' && purchase.onlineOrder.advanceAmount > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-stone-500">Advance ({purchase.onlineOrder.advancePercent || 10}% Online)</span>
+                      <span className="font-semibold text-emerald-700 tabular-nums">{formatINR(purchase.onlineOrder.advanceAmount)}</span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {purchase.exchange && (
                 <div className="pt-3 mt-2 border-t border-indigo-200 space-y-1.5 text-xs">
@@ -1144,6 +1192,17 @@ export const PurchaseDetailPage = () => {
         confirmText="Confirm Cancellation"
         type="danger"
         isLoading={cancelling}
+      />
+
+      <InvoiceModal
+        isOpen={invoiceOpen}
+        onClose={() => setInvoiceOpen(false)}
+        purchase={purchase}
+        customer={{
+          name: purchase.customerName || purchase.customer?.name || '',
+          phone: purchase.customerMobile || purchase.customer?.mobile || '',
+          email: purchase.customer?.email || '',
+        }}
       />
     </div>
   );

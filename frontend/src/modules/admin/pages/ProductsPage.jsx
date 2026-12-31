@@ -1,242 +1,15 @@
 import { useEffect, useState } from 'react';
-import { ImagePlus, Package, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Package, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { adminProductService, catalogImageUrl } from '../../../services/adminProductService';
 import { formatDate, formatINR } from '../../../utils/formatters';
+import { VariantsManager } from '../components/VariantsManager';
 import { useToast } from '../context/ToastContext';
 
-const CATEGORY_LABELS = { phones: 'Smartphones', accessories: 'Accessories', service: 'Service & Repairs' };
-const EMPTY_FORM = { name: '', category: 'phones', brand: '', model: '', hsn: '', lastPrice: '', warrantyMonths: '' };
-
-const inputClass =
-  'w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-stone-900 focus:outline-hidden focus:border-brand-600 shadow-2xs';
-
-const IMAGE_SLOTS = [
-  { key: 'front', label: 'Front' },
-  { key: 'back', label: 'Back' },
-  { key: 'infographic', label: 'Detail' },
-];
+const CATEGORY_LABELS = { phones: 'Mobile', laptop: 'Laptop', accessories: 'Accessories', service: 'Service & Repairs' };
 
 const primaryThumb = (p) =>
   catalogImageUrl(p?.images?.front || p?.images?.back || p?.images?.infographic);
-
-/** Add / edit a catalog product */
-const ProductForm = ({ initial, onClose, onSaved }) => {
-  const { showSuccess, showError } = useToast();
-  const [form, setForm] = useState(() =>
-    initial
-      ? {
-          name: initial.name,
-          category: initial.category,
-          brand: initial.brand ?? '',
-          model: initial.model ?? '',
-          hsn: initial.hsn ?? '',
-          lastPrice: initial.lastPrice ?? '',
-          warrantyMonths: initial.warrantyMonths ?? '',
-        }
-      : EMPTY_FORM
-  );
-  const [images, setImages] = useState(() => initial?.images ?? { front: null, back: null, infographic: null });
-  const [uploadingSlot, setUploadingSlot] = useState(null);
-  const [saving, setSaving] = useState(false);
-  const set = (field) => (e) => setForm((prev) => ({ ...prev, [field]: e.target.value }));
-
-  const handleUploadSlot = async (slot, file) => {
-    if (!initial?.id || !file) return;
-    setUploadingSlot(slot);
-    try {
-      const updated = await adminProductService.uploadImage(initial.id, slot, file);
-      setImages(updated.images ?? images);
-      showSuccess('Image saved', `${slot} image updated.`);
-    } catch (err) {
-      showError('Upload failed', err.message || 'Could not upload image.');
-    } finally {
-      setUploadingSlot(null);
-    }
-  };
-
-  const handleRemoveSlot = async (slot) => {
-    if (!initial?.id) return;
-    setUploadingSlot(slot);
-    try {
-      const updated = await adminProductService.removeImage(initial.id, slot);
-      setImages(updated.images ?? images);
-      showSuccess('Removed', `${slot} image removed.`);
-    } catch (err) {
-      showError('Error', err.message || 'Could not remove image.');
-    } finally {
-      setUploadingSlot(null);
-    }
-  };
-
-  const submit = async (e) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const body = {
-        name: form.name.trim(),
-        category: form.category,
-        brand: form.brand.trim(),
-        model: form.model.trim(),
-        hsn: form.hsn.trim(),
-        lastPrice: form.lastPrice === '' ? null : Number(form.lastPrice),
-        warrantyMonths: form.warrantyMonths === '' ? null : Number(form.warrantyMonths),
-      };
-      const saved = initial ? await adminProductService.update(initial.id, body) : await adminProductService.create(body);
-      onSaved(saved, Boolean(initial));
-    } catch (err) {
-      showError('Error', err.message || 'Could not save the product.');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs" onClick={onClose}>
-      <form
-        onSubmit={submit}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md bg-white rounded-xl border border-stone-200 shadow-xl p-5 space-y-4 text-xs"
-        aria-label={initial ? 'Edit product' : 'Add product'}
-      >
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-stone-900">{initial ? 'Edit Product' : 'Add Product'}</h3>
-          <button type="button" onClick={onClose} className="p-1 text-stone-400 hover:text-stone-700 cursor-pointer" aria-label="Close">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <div className="col-span-2 space-y-1">
-            <label className="font-medium text-stone-700 block" htmlFor="product-name">Product Name *</label>
-            <input id="product-name" value={form.name} onChange={set('name')} required minLength={2} maxLength={120} className={inputClass} />
-          </div>
-          <div className="space-y-1">
-            <label className="font-medium text-stone-700 block" htmlFor="product-category">Category</label>
-            <select id="product-category" value={form.category} onChange={set('category')} className={`${inputClass} cursor-pointer`}>
-              {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label className="font-medium text-stone-700 block" htmlFor="product-brand">Brand</label>
-            <input id="product-brand" value={form.brand} onChange={set('brand')} maxLength={40} className={inputClass} />
-          </div>
-          <div className="space-y-1">
-            <label className="font-medium text-stone-700 block" htmlFor="product-model">Model</label>
-            <input id="product-model" value={form.model} onChange={set('model')} maxLength={80} className={inputClass} />
-          </div>
-          <div className="space-y-1">
-            <label className="font-medium text-stone-700 block" htmlFor="product-hsn">{form.category === 'service' ? 'SAC Code' : 'HSN Code'}</label>
-            <input
-              id="product-hsn"
-              inputMode="numeric"
-              maxLength={8}
-              value={form.hsn}
-              onChange={(e) => setForm((prev) => ({ ...prev, hsn: e.target.value.replace(/\D/g, '') }))}
-              placeholder="4, 6 or 8 digits"
-              className={`${inputClass} font-mono`}
-            />
-          </div>
-          <div className="space-y-1">
-            <label className="font-medium text-stone-700 block" htmlFor="product-price">Price (₹)</label>
-            <input id="product-price" type="number" min="0" value={form.lastPrice} onChange={set('lastPrice')} className={`${inputClass} tabular-nums`} />
-          </div>
-          <div className="space-y-1">
-            <label className="font-medium text-stone-700 block" htmlFor="product-warranty">Warranty (months)</label>
-            <input
-              id="product-warranty"
-              type="number"
-              min="0"
-              max="120"
-              value={form.warrantyMonths}
-              onChange={set('warrantyMonths')}
-              className={`${inputClass} tabular-nums`}
-            />
-          </div>
-        </div>
-
-        {initial && (
-          <div className="space-y-2 pt-2 border-t border-stone-100">
-            <label className="font-medium text-stone-700 block">Product Images (Front / Back / Detail)</label>
-            <div className="grid grid-cols-3 gap-2.5">
-              {IMAGE_SLOTS.map(({ key, label }) => {
-                const url = catalogImageUrl(images?.[key]);
-                const busy = uploadingSlot === key;
-                return (
-                  <div key={key} className="space-y-1">
-                    <div className="relative aspect-square rounded-lg border border-dashed border-stone-300 bg-stone-50 overflow-hidden flex items-center justify-center">
-                      {url ? (
-                        <>
-                          <img src={url} alt={`${initial.name} ${label}`} className="w-full h-full object-contain p-1 bg-white" />
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleRemoveSlot(key)}
-                            className="absolute top-1 right-1 w-5 h-5 rounded-full bg-stone-900/75 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
-                            aria-label={`Remove ${label} image`}
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </>
-                      ) : (
-                        <label className="w-full h-full flex flex-col items-center justify-center gap-1 text-stone-400 hover:text-brand-600 cursor-pointer">
-                          <ImagePlus className="w-4 h-4" />
-                          <span className="text-[10px] font-medium">{busy ? 'Saving...' : label}</span>
-                          <input
-                            type="file"
-                            className="hidden"
-                            accept="image/png,image/jpeg,image/webp,image/gif"
-                            disabled={busy}
-                            onChange={(e) => {
-                              handleUploadSlot(key, e.target.files?.[0]);
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-medium text-stone-500">{label}</span>
-                      {url && (
-                        <label className="text-[10px] font-medium text-brand-600 hover:underline cursor-pointer">
-                          {busy ? '...' : 'Replace'}
-                          <input
-                            type="file"
-                            className="hidden"
-                            accept="image/png,image/jpeg,image/webp,image/gif"
-                            disabled={busy}
-                            onChange={(e) => {
-                              handleUploadSlot(key, e.target.files?.[0]);
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} className="py-2 px-3.5 rounded-lg border border-stone-300 text-stone-700 font-medium hover:bg-stone-50 cursor-pointer">
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="py-2 px-4 rounded-lg bg-brand-600 hover:bg-brand-700 text-white font-medium cursor-pointer disabled:opacity-50"
-          >
-            {saving ? 'Saving...' : initial ? 'Save Changes' : 'Add Product'}
-          </button>
-        </div>
-      </form>
-    </div>
-  );
-};
 
 /**
  * Product catalog: every product sold is added automatically, so the counter can pick it
@@ -244,18 +17,20 @@ const ProductForm = ({ initial, onClose, onSaved }) => {
  */
 export const ProductsPage = () => {
   const { showSuccess, showError } = useToast();
+  const [tab, setTab] = useState('products');
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('all');
+  const [assigned, setAssigned] = useState('all');
+  const [published, setPublished] = useState('all');
   const [data, setData] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const [editing, setEditing] = useState(null); // product, or 'new'
   const [deleting, setDeleting] = useState(null);
 
   useEffect(() => {
     let active = true;
     const timer = setTimeout(() => {
       adminProductService
-        .list({ search, category, limit: 100 })
+        .list({ search, category, assigned, published, limit: 100 })
         .then((res) => active && setData(res))
         .catch((err) => active && showError('Error', err.message || 'Could not load products.'));
     }, 200);
@@ -263,7 +38,7 @@ export const ProductsPage = () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [search, category, reloadKey, showError]);
+  }, [search, category, assigned, published, reloadKey, showError]);
 
   const confirmDelete = async () => {
     try {
@@ -282,17 +57,51 @@ export const ProductsPage = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-semibold text-stone-900 tracking-tight">Products</h1>
           <p className="text-xs text-stone-500 mt-0.5">
-            Every product you sell is saved here automatically and suggested on Add Sale.
+            {tab === 'variants'
+              ? 'Manage RAM/ROM variant options recommended across listings, exchanges, and inquiries.'
+              : 'Every product you sell is saved here automatically and suggested on Add Sale.'}
           </p>
         </div>
+        {tab === 'products' && (
+          <Link
+            to="/admin/products/new"
+            className="py-2 px-3.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium flex items-center gap-1.5 self-start sm:self-auto shadow-2xs"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Product
+          </Link>
+        )}
+      </div>
+
+      <div className="flex gap-1 border-b border-stone-200">
         <button
-          onClick={() => setEditing('new')}
-          className="py-2 px-3.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer self-start sm:self-auto shadow-2xs"
+          type="button"
+          onClick={() => setTab('products')}
+          className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
+            tab === 'products'
+              ? 'border-brand-600 text-brand-700'
+              : 'border-transparent text-stone-500 hover:text-stone-800'
+          }`}
         >
-          <Plus className="w-3.5 h-3.5" />
-          Add Product
+          Products
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('variants')}
+          className={`px-4 py-2 text-xs font-medium border-b-2 transition-colors cursor-pointer ${
+            tab === 'variants'
+              ? 'border-brand-600 text-brand-700'
+              : 'border-transparent text-stone-500 hover:text-stone-800'
+          }`}
+        >
+          Variants (RAM/ROM)
         </button>
       </div>
+
+      {tab === 'variants' ? (
+        <VariantsManager />
+      ) : (
+        <>
 
       <div className="flex flex-col sm:flex-row gap-2">
         <div className="relative flex-1">
@@ -314,6 +123,26 @@ export const ProductsPage = () => {
           {Object.entries(CATEGORY_LABELS).map(([value, label]) => (
             <option key={value} value={value}>{label}</option>
           ))}
+        </select>
+        <select
+          value={assigned}
+          onChange={(e) => setAssigned(e.target.value)}
+          className="px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs text-stone-800 focus:outline-hidden focus:border-brand-600 shadow-2xs cursor-pointer"
+          aria-label="Assignment status"
+        >
+          <option value="all">All link status</option>
+          <option value="assigned">Assigned (Linked)</option>
+          <option value="unassigned">Unassigned</option>
+        </select>
+        <select
+          value={published}
+          onChange={(e) => setPublished(e.target.value)}
+          className="px-3 py-2 bg-white border border-stone-200 rounded-lg text-xs text-stone-800 focus:outline-hidden focus:border-brand-600 shadow-2xs cursor-pointer"
+          aria-label="Storefront visibility"
+        >
+          <option value="all">All app status</option>
+          <option value="live">Live in App</option>
+          <option value="hidden">Hidden</option>
         </select>
       </div>
 
@@ -361,29 +190,65 @@ export const ProductsPage = () => {
                         )}
                       </div>
                       <div className="min-w-0">
-                        <span className="font-medium text-stone-900 block truncate">{p.name}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-medium text-stone-900 truncate">{p.name}</span>
+                          {p.showInApp && (
+                            <span className="px-1.5 py-0.5 rounded bg-brand-50 border border-brand-200 text-[9.5px] font-semibold text-brand-700 shrink-0">
+                              Live
+                            </span>
+                          )}
+                        </div>
                         <span className="text-[11px] text-stone-400">{[p.brand, p.model].filter(Boolean).join(' · ') || '—'}</span>
                       </div>
                     </div>
                   </td>
-                  <td className="py-3 px-4 text-stone-600 whitespace-nowrap">{CATEGORY_LABELS[p.category]}</td>
+                  <td className="py-3 px-4 text-stone-600 whitespace-nowrap">
+                    <span className="block">{CATEGORY_LABELS[p.category]}</span>
+                    {p.category !== 'service' && (
+                      p.brandId && p.modelId ? (
+                        <span className="inline-flex mt-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-medium text-emerald-700">
+                          {[p.brand, p.model].filter(Boolean).join(' › ')}
+                        </span>
+                      ) : (
+                        <span className="inline-flex mt-0.5 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-medium text-amber-700">
+                          Unassigned
+                        </span>
+                      )
+                    )}
+                  </td>
                   <td className="py-3 px-4 text-stone-500 max-w-[240px]">
                     <span className="block truncate">{p.variants.join(', ') || '—'}</span>
                     <span className="block truncate text-stone-400">{p.colors.join(', ')}</span>
                   </td>
-                  <td className="py-3 px-4 text-right tabular-nums text-stone-800">{p.lastPrice ? formatINR(p.lastPrice) : '—'}</td>
+                  <td className="py-3 px-4 text-right tabular-nums text-stone-800">
+                    <span className="block">{(p.sellingPrice || p.lastPrice) ? formatINR(p.sellingPrice || p.lastPrice) : '—'}</span>
+                    {p.category !== 'service' && p.trackStock !== false && (
+                      <span
+                        className={`text-[10px] font-medium ${
+                          p.stockStatus === 'out_of_stock'
+                            ? 'text-rose-600'
+                            : p.stockStatus === 'low_stock'
+                              ? 'text-amber-700'
+                              : 'text-emerald-600'
+                        }`}
+                      >
+                        Qty: {p.totalStock ?? p.stockQty}
+                        {p.stockStatus === 'low_stock' ? ' (Low)' : p.stockStatus === 'out_of_stock' ? ' (Out)' : ''}
+                      </span>
+                    )}
+                  </td>
                   <td className="py-3 px-4 text-right text-stone-600 whitespace-nowrap">
                     <span className="tabular-nums">{p.timesSold}×</span>
                     {p.lastSoldAt && <span className="block text-[11px] text-stone-400">{formatDate(p.lastSoldAt)}</span>}
                   </td>
                   <td className="py-3 px-5 text-right whitespace-nowrap">
-                    <button
-                      onClick={() => setEditing(p)}
-                      className="p-1.5 text-stone-400 hover:text-brand-700 rounded-md hover:bg-stone-100 cursor-pointer"
+                    <Link
+                      to={`/admin/products/${p.id}/edit`}
+                      className="inline-flex p-1.5 text-stone-400 hover:text-brand-700 rounded-md hover:bg-stone-100"
                       aria-label={`Edit ${p.name}`}
                     >
                       <Pencil className="w-3.5 h-3.5" />
-                    </button>
+                    </Link>
                     <button
                       onClick={() => setDeleting(p)}
                       className="p-1.5 text-stone-400 hover:text-rose-600 rounded-md hover:bg-stone-100 cursor-pointer"
@@ -405,18 +270,6 @@ export const ProductsPage = () => {
         )}
       </div>
 
-      {editing && (
-        <ProductForm
-          initial={editing === 'new' ? null : editing}
-          onClose={() => setEditing(null)}
-          onSaved={(saved, wasEdit) => {
-            showSuccess(wasEdit ? 'Product updated' : 'Product added', saved.name);
-            setEditing(null);
-            setReloadKey((k) => k + 1);
-          }}
-        />
-      )}
-
       {deleting && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/50 backdrop-blur-xs" onClick={() => setDeleting(null)}>
           <div className="w-full max-w-sm bg-white rounded-xl border border-stone-200 shadow-xl p-5 space-y-3 text-xs" onClick={(e) => e.stopPropagation()}>
@@ -435,6 +288,8 @@ export const ProductsPage = () => {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

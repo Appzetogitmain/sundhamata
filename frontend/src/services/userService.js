@@ -65,4 +65,25 @@ export const userService = {
     customerSession.update({ user });
     return user;
   },
+
+  /** Saved delivery addresses (multiple addresses for checkout) */
+  async listAddresses() {
+    const data = await customerApi.get('/customer/addresses');
+    return data.items ?? [];
+  },
+
+  async addAddress(body) {
+    const data = await customerApi.post('/customer/addresses', body);
+    return data.items ?? [];
+  },
+
+  async updateAddress(id, patch) {
+    const data = await customerApi.patch(`/customer/addresses/${encodeURIComponent(id)}`, patch);
+    return data.items ?? [];
+  },
+
+  async deleteAddress(id) {
+    const data = await customerApi.delete(`/customer/addresses/${encodeURIComponent(id)}`);
+    return data.items ?? [];
+  },
 };

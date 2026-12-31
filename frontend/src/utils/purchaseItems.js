@@ -1,6 +1,6 @@
 // Sundhamata Mobile - product rows of the Record Purchase form (one row per product on the bill)
 
-import { Headphones, Smartphone, Wrench } from 'lucide-react';
+import { Headphones, Laptop, Smartphone, Wrench } from 'lucide-react';
 import { MAX_WARRANTY_MONTHS, warrantyToMonths } from './purchaseDates';
 
 let nextKey = 1;
@@ -16,6 +16,7 @@ export const newPurchaseItem = () => ({
   color: '',
   hsn: '',
   imei: '',
+  quantity: '1',
   price: '',
   warrantyDuration: '1',
   warrantyUnit: 'years',
@@ -68,6 +69,19 @@ export const ITEM_TYPES = [
     variant: true,
     color: true,
     imei: { label: 'IMEI *', placeholder: '15-digit IMEI (dial *#06#)' },
+    warranty: 'Warranty',
+  },
+  {
+    id: 'laptop',
+    label: 'Laptop',
+    icon: Laptop,
+    name: 'Laptop Name',
+    namePlaceholder: 'e.g. HP Pavilion 15, MacBook Air M2',
+    brand: 'Brand',
+    model: 'Model',
+    variant: true,
+    color: true,
+    imei: { label: 'Serial Number (optional)', placeholder: 'Laptop serial number, if any' },
     warranty: 'Warranty',
   },
   {

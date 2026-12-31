@@ -382,6 +382,8 @@ export const InquiryPage = () => {
   const [preparingPhoto, setPreparingPhoto] = useState(false);
   const [history, setHistory] = useState(null);
   const [repairs, setRepairs] = useState([]);
+  const [ramRomOptions, setRamRomOptions] = useState(MOBILE_RAM_ROM);
+  const [brandOptions, setBrandOptions] = useState(MOBILE_BRANDS);
 
   // Preview of the chosen problem photo (a data URL of the resized photo, so nothing to clean up)
   const [photoPreview, setPhotoPreview] = useState(null);
@@ -396,12 +398,26 @@ export const InquiryPage = () => {
       .listMyRepairs()
       .then((items) => active && setRepairs(items))
       .catch(() => active && setRepairs([]));
+    inquiryService
+      .listVariants()
+      .then((items) => active && items?.length && setRamRomOptions(items))
+      .catch(() => {});
+    inquiryService
+      .listBrands('mobile')
+      .then((items) => active && items?.length && setBrandOptions(items))
+      .catch(() => {});
     return () => {
       active = false;
     };
   }, []);
 
-  const steps = STEPS[category]?.filter((s) => !s.when || s.when(answers));
+  const steps = STEPS[category]
+    ?.filter((s) => !s.when || s.when(answers))
+    .map((s) => {
+      if (s.key === 'ramRom') return { ...s, options: ramRomOptions.map((v) => ({ value: v, label: v })) };
+      if (s.key === 'brand') return { ...s, options: brandOptions.map((b) => ({ value: b, label: b })) };
+      return s;
+    });
   const step = steps?.[stepIndex];
   const lastStep = steps ? stepIndex === steps.length - 1 : true;
 

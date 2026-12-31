@@ -1,6 +1,6 @@
 // Sundhamata Mobile - inquiries the customer sends to the store (Profile → Make an Inquiry)
 
-import { API_BASE_URL, customerApi } from './api/apiClient';
+import { API_BASE_URL, customerApi, publicApi } from './api/apiClient';
 
 export const INQUIRY_CATEGORY_LABELS = Object.freeze({
   mobile: 'Mobile',
@@ -132,5 +132,18 @@ export const inquiryService = {
   async listMine() {
     const data = await customerApi.get('/customer/inquiries');
     return data.items;
+  },
+
+  /** Public active RAM/ROM variant presets managed by admin (falls back to MOBILE_RAM_ROM on failure). */
+  async listVariants() {
+    const data = await publicApi.get('/variants');
+    return Array.isArray(data?.variants) && data.variants.length > 0 ? data.variants : MOBILE_RAM_ROM;
+  },
+
+  /** Public active brand names under a header category (falls back to MOBILE_BRANDS on failure). */
+  async listBrands(category = 'mobile') {
+    const data = await publicApi.get('/categories/tree', { category });
+    const names = data?.categories?.[0]?.brands?.map((b) => b.name).filter(Boolean) ?? [];
+    return names.length > 0 ? names : MOBILE_BRANDS;
   },
 };

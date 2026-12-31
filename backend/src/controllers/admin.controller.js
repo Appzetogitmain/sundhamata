@@ -23,6 +23,11 @@ import * as bannerService from '../services/banner.service.js';
 import * as ticketService from '../services/ticket.service.js';
 import * as ticketAttachmentService from '../services/ticketAttachment.service.js';
 import * as catalogImageService from '../services/catalogImage.service.js';
+import * as variantService from '../services/variant.service.js';
+import * as categoryService from '../services/category.service.js';
+import * as commerceService from '../services/commerce.service.js';
+import * as inventoryService from '../services/inventory.service.js';
+import * as partsBatchService from '../services/partsBatch.service.js';
 import { sendCreated, sendSuccess } from '../utils/apiResponse.js';
 import { serializeProduct, serializeSettings, serializeTicket } from '../utils/serializers.js';
 
@@ -210,6 +215,11 @@ export const listCustomerCoupons = async (req, res) => {
 export const listProducts = async (req, res) => {
   const data = await productService.listProducts(req.valid.query);
   sendSuccess(res, { data });
+};
+
+export const getProduct = async (req, res) => {
+  const product = await productService.getProduct(req.valid.params.id);
+  sendSuccess(res, { data: { product } });
 };
 
 export const createProduct = async (req, res) => {
@@ -450,6 +460,10 @@ export const getVendor = async (req, res) => {
   sendSuccess(res, { data: { vendor: await vendorService.getVendor(req.valid.params.id) } });
 };
 
+export const getVendorImports = async (req, res) => {
+  sendSuccess(res, { data: await vendorService.getVendorImports(req.valid.params.id, req.valid.query) });
+};
+
 export const createVendor = async (req, res) => {
   const vendor = await vendorService.createVendor(req.valid.body, req.admin);
   sendCreated(res, { data: { vendor }, message: 'Vendor added' });
@@ -465,9 +479,18 @@ export const deleteVendor = async (req, res) => {
   sendSuccess(res, { data: result, message: 'Vendor deleted' });
 };
 
+export const recordVendorPayment = async (req, res) => {
+  const data = await vendorService.recordVendorPayment(req.valid.params.id, req.valid.body, req.admin);
+  sendCreated(res, {
+    data,
+    message: `Payment of ₹${data.payment.amount.toLocaleString('en-IN')} recorded. Balance: ₹${data.vendor.currentBalance.toLocaleString('en-IN')}.`,
+  });
+};
+
 export const uploadVendorPaymentProof = async (req, res) => {
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-  const vendor = await attachVendorPaymentProof(req.valid.params.id, req.body, status, req.admin);
+  const paymentId = typeof req.query.paymentId === 'string' ? req.query.paymentId : null;
+  const vendor = await attachVendorPaymentProof(req.valid.params.id, req.body, status, req.admin, paymentId);
   sendSuccess(res, {
     data: { vendor: vendorService.serializeVendor(vendor) },
     message: 'Payment proof uploaded',
@@ -556,4 +579,192 @@ export const uploadCatalogProductImage = async (req, res) => {
 export const deleteCatalogProductImage = async (req, res) => {
   const product = await catalogImageService.removeCatalogImage(req.valid.params.id, req.valid.params.slot);
   sendSuccess(res, { data: { product: serializeProduct(product) }, message: 'Product image removed' });
+};
+
+export const uploadCatalogColorImage = async (req, res) => {
+  const product = await catalogImageService.setColorCatalogImage(
+    req.valid.params.id,
+    req.valid.params.color,
+    req.valid.params.slot,
+    req.body
+  );
+  sendCreated(res, { data: { product: serializeProduct(product) }, message: 'Color image saved' });
+};
+
+export const deleteCatalogColorImage = async (req, res) => {
+  const product = await catalogImageService.removeColorCatalogImage(
+    req.valid.params.id,
+    req.valid.params.color,
+    req.valid.params.slot
+  );
+  sendSuccess(res, { data: { product: serializeProduct(product) }, message: 'Color image removed' });
+};
+
+// ---- Phone Variant (RAM/ROM) Presets ------------------------------------
+
+export const listVariants = async (req, res) => {
+  const items = await variantService.listVariants(req.valid.query);
+  sendSuccess(res, { data: { items } });
+};
+
+export const createVariant = async (req, res) => {
+  const variant = await variantService.createVariant(req.valid.body);
+  sendCreated(res, { data: { variant }, message: 'Variant added' });
+};
+
+export const updateVariant = async (req, res) => {
+  const variant = await variantService.updateVariant(req.valid.params.id, req.valid.body);
+  sendSuccess(res, { data: { variant }, message: 'Variant updated' });
+};
+
+export const deleteVariant = async (req, res) => {
+  const data = await variantService.deleteVariant(req.valid.params.id);
+  sendSuccess(res, { data, message: `Variant ${data.label} removed` });
+};
+
+export const restoreDefaultVariants = async (_req, res) => {
+  const data = await variantService.restoreDefaultVariants();
+  sendSuccess(res, {
+    data,
+    message: data.added > 0 ? `Added ${data.added} default variant(s)` : 'All default variants are already present',
+  });
+};
+
+// ---- Category Architecture (Header Category -> Brand -> Model) ----------
+
+export const getCategoryTree = async (req, res) => {
+  const categories = await categoryService.getCategoryTree(req.valid.query);
+  sendSuccess(res, { data: { categories } });
+};
+
+export const seedDefaultBrands = async (_req, res) => {
+  const data = await categoryService.seedDefaultBrands();
+  sendSuccess(res, {
+    data,
+    message: data.added > 0 ? `Added ${data.added} default brand(s)` : 'All default brands are already present',
+  });
+};
+
+export const listCategoryBrands = async (req, res) => {
+  const items = await categoryService.listBrands(req.valid.query);
+  sendSuccess(res, { data: { items } });
+};
+
+export const createCategoryBrand = async (req, res) => {
+  const brand = await categoryService.createBrand(req.valid.body);
+  sendCreated(res, { data: { brand }, message: 'Brand added' });
+};
+
+export const updateCategoryBrand = async (req, res) => {
+  const brand = await categoryService.updateBrand(req.valid.params.id, req.valid.body);
+  sendSuccess(res, { data: { brand }, message: 'Brand updated' });
+};
+
+export const deleteCategoryBrand = async (req, res) => {
+  const data = await categoryService.deleteBrand(req.valid.params.id, req.valid.query);
+  sendSuccess(res, { data, message: `Brand ${data.name} removed` });
+};
+
+export const listCategoryModels = async (req, res) => {
+  const items = await categoryService.listModels(req.valid.query);
+  sendSuccess(res, { data: { items } });
+};
+
+export const createCategoryModels = async (req, res) => {
+  const data = await categoryService.createModels(req.valid.body);
+  sendCreated(res, {
+    data,
+    message: data.model ? 'Model added' : `Added ${data.added} model(s)${data.skipped ? ` (${data.skipped} skipped)` : ''}`,
+  });
+};
+
+export const updateCategoryModel = async (req, res) => {
+  const model = await categoryService.updateModel(req.valid.params.id, req.valid.body);
+  sendSuccess(res, { data: { model }, message: 'Model updated' });
+};
+
+export const deleteCategoryModel = async (req, res) => {
+  const data = await categoryService.deleteModel(req.valid.params.id);
+  sendSuccess(res, { data, message: `Model ${data.name} removed` });
+};
+
+// ---- Online Store Orders ------------------------------------------------
+
+export const listOrders = async (req, res) => {
+  sendSuccess(res, { data: await commerceService.listAdminOrders(req.valid.query) });
+};
+
+export const getOrder = async (req, res) => {
+  const order = await commerceService.getAdminOrder(req.valid.params.id);
+  sendSuccess(res, { data: { order } });
+};
+
+export const updateOrderStatus = async (req, res) => {
+  const order = await commerceService.updateAdminOrderStatus(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: { order }, message: `Order ${order.orderCode} updated` });
+};
+
+export const convertOrderToBill = async (req, res) => {
+  const order = await commerceService.convertOrderToBill(req.valid.params.id, req.valid.body, req.admin);
+  sendCreated(res, { data: { order }, message: `Invoice ${order.billing.invoiceNumber} created` });
+};
+
+// ---- Stock Inventory ----------------------------------------------------
+
+export const getInventorySummary = async (_req, res) => {
+  sendSuccess(res, { data: await inventoryService.getInventorySummary() });
+};
+
+export const listInventory = async (req, res) => {
+  sendSuccess(res, { data: await inventoryService.listInventory(req.valid.query) });
+};
+
+export const adjustInventory = async (req, res) => {
+  const data = await inventoryService.adjustStock(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, {
+    data,
+    message: data.movement ? `Stock updated (${data.movement.previousQty} → ${data.movement.newQty})` : 'No quantity change',
+  });
+};
+
+export const updateInventorySettings = async (req, res) => {
+  const item = await inventoryService.updateInventorySettings(req.valid.params.id, req.valid.body);
+  sendSuccess(res, { data: { item }, message: 'Inventory settings saved' });
+};
+
+export const listStockMovements = async (req, res) => {
+  sendSuccess(res, { data: await inventoryService.listStockMovements(req.valid.query) });
+};
+
+// ---- Consolidated WhatsApp Spare Parts Batches -------------------------
+
+export const listPendingParts = async (req, res) => {
+  sendSuccess(res, { data: await partsBatchService.listPendingParts(req.valid.query) });
+};
+
+export const createPartsBatch = async (req, res) => {
+  const data = await partsBatchService.createPartsBatch(req.valid.body, req.admin);
+  sendCreated(res, {
+    data,
+    message: `WhatsApp batch ${data.batch.batchCode} ready (${data.batch.jobCount} job(s), ${data.batch.partCount} part(s))`,
+  });
+};
+
+export const listPartsBatches = async (req, res) => {
+  sendSuccess(res, { data: await partsBatchService.listPartsBatches(req.valid.query) });
+};
+
+export const getPartsBatch = async (req, res) => {
+  const batch = await partsBatchService.getPartsBatch(req.valid.params.id);
+  sendSuccess(res, { data: { batch } });
+};
+
+export const receivePartsBatch = async (req, res) => {
+  const data = await partsBatchService.receivePartsBatch(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data, message: `Recorded ${data.receivedCount} received part(s)` });
+};
+
+export const cancelPartsBatch = async (req, res) => {
+  const batch = await partsBatchService.cancelPartsBatch(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data: { batch }, message: `Batch ${batch.batchCode} cancelled and parts returned to pending` });
 };

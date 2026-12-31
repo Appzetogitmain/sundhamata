@@ -5,6 +5,7 @@ export const REFURBISHED_STATUSES = Object.freeze([
   'qc_pending',
   'refurbishing',
   'in_stock',
+  'reserved',
   'sold',
   'returned',
   'scrap',
@@ -74,6 +75,7 @@ const partRequestSchema = new mongoose.Schema(
     vendorCode: { type: String, trim: true, default: null },
     vendorName: { type: String, required: true, trim: true, maxlength: 100 },
     vendorMobile: { type: String, required: true, trim: true, maxlength: 20 },
+    batchId: { type: mongoose.Schema.Types.ObjectId, ref: 'PartsOrderBatch', default: null },
     parts: { type: [partRequestItemSchema], default: [] },
     receivedPartIds: { type: [mongoose.Schema.Types.ObjectId], default: [] },
     status: { type: String, enum: ['requested', 'partial', 'received'], default: 'requested' },
@@ -155,7 +157,11 @@ const refurbishedPhoneSchema = new mongoose.Schema(
       buyInPrice: { type: Number, required: true, min: 0 },
       refurbCosts: { type: [refurbCostSchema], default: [] },
       sellingPrice: { type: Number, min: 0, default: 0 },
+      mrp: { type: Number, min: 0, default: null },
     },
+
+    // Controls visibility in Customer App storefront (only shown when status === 'in_stock' & sellingPrice > 0)
+    showInApp: { type: Boolean, default: true },
 
     partRequests: { type: [partRequestSchema], default: [] },
 
@@ -188,5 +194,6 @@ refurbishedPhoneSchema.index({ purchaseId: 1 }, { sparse: true });
 refurbishedPhoneSchema.index({ 'images.front.key': 1 }, { sparse: true });
 refurbishedPhoneSchema.index({ 'images.back.key': 1 }, { sparse: true });
 refurbishedPhoneSchema.index({ 'images.extra.key': 1 }, { sparse: true });
+refurbishedPhoneSchema.index({ 'partRequests.vendorId': 1 }, { sparse: true });
 
 export const RefurbishedPhone = mongoose.model('RefurbishedPhone', refurbishedPhoneSchema);
