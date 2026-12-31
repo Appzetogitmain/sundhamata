@@ -33,7 +33,12 @@ import {
 import { describeDiscount, describeMinimum, offerService } from '../../../services/offerService';
 import { formatINR } from '../../../utils/formatters';
 import { FloatingCartBar, FlyToCartLayer } from '../components/FlyToCartLayer';
-import { useFlyToCart } from '../hooks/useFlyToCart';
+import {
+  buildCartQtyMap,
+  getRemainingStock,
+  pickDefaultVariant,
+  useFlyToCart,
+} from '../hooks/useFlyToCart';
 
 const norm = (val) => String(val ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -54,6 +59,7 @@ export const ProductDetailPage = () => {
   const [toast, setToast] = useState('');
   const [cartCount, setCartCount] = useState(() => getCachedCartCount());
   const [cartSubtotal, setCartSubtotal] = useState(0);
+  const [cartQtyMap, setCartQtyMap] = useState(() => new Map());
   const [showCartDock, setShowCartDock] = useState(false);
   const [lastAdded, setLastAdded] = useState(null);
   const [offersOpen, setOffersOpen] = useState(true);
@@ -122,6 +128,7 @@ export const ProductDetailPage = () => {
       .then((cart) => {
         if (!active) return;
         setCartSubtotal(Number(cart?.subtotal) || 0);
+        setCartQtyMap(buildCartQtyMap(cart));
       })
       .catch(() => {});
 
@@ -241,26 +248,24 @@ export const ProductDetailPage = () => {
       ? Boolean(vpMatch) && (!trackStock || displayStockQty > 0)
       : Boolean(product.inStock)
     : false;
+  const remainingQty = product
+    ? getRemainingStock(
+        product,
+        { variant: selectedVariant, color: selectedColor, stockQty: displayStockQty },
+        cartQtyMap
+      )
+    : 0;
+  const isMaxInCart = Boolean(product) && displayInStock && remainingQty <= 0;
+  const isHeroUnavailable = !displayInStock || isMaxInCart;
 
   const handleAddToCart = async () => {
-    if (!product || !displayInStock || displayPrice <= 0) return;
+    if (!product || !displayInStock || displayPrice <= 0 || remainingQty <= 0 || busy) return;
     const currentGallery = (() => {
       if (isRefurbished) return product.images?.length ? product.images : [];
       const entry = (product.colorImages ?? []).find((c) => norm(c.colorKey || c.color) === norm(selectedColor));
       return entry?.images?.length ? entry.images : (product.images ?? []);
     })();
     const thumbUrl = shopImageUrl(currentGallery[activeImg] || currentGallery[0] || product.primaryImage);
-
-    // Reveal the floating cart dock immediately and launch fly-to-bag motion
-    setLastAdded({
-      name: product.name,
-      variant: selectedVariant,
-      color: selectedColor,
-      price: displayPrice,
-      thumbUrl,
-    });
-    setShowCartDock(true);
-    launchFly(heroBoxRef.current, thumbUrl);
 
     setBusy(true);
     try {
@@ -271,9 +276,27 @@ export const ProductDetailPage = () => {
         color: selectedColor,
         qty: 1,
       });
+      // Only animate & open the cart dock after the server confirms the item was added
       setCartSubtotal(Number(cart?.subtotal) || displayPrice);
+      setCartQtyMap(buildCartQtyMap(cart));
+      setLastAdded({
+        name: product.name,
+        variant: selectedVariant,
+        color: selectedColor,
+        price: displayPrice,
+        thumbUrl,
+      });
+      setShowCartDock(true);
+      launchFly(heroBoxRef.current, thumbUrl);
     } catch (err) {
       showToast(err.message || 'Could not add to cart');
+      shopService
+        .getCart()
+        .then((cart) => {
+          setCartSubtotal(Number(cart?.subtotal) || 0);
+          setCartQtyMap(buildCartQtyMap(cart));
+        })
+        .catch(() => {});
     } finally {
       setBusy(false);
     }
@@ -489,34 +512,52 @@ export const ProductDetailPage = () => {
 
       {/* 1. Swipeable Hero Image Carousel + Pagination Dots */}
       <section className="bg-white border-b border-stone-100 pb-3">
-        <div ref={heroBoxRef} className="relative">
-          {galleryImages.length > 0 ? (
-            <div
-              ref={galleryRef}
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                if (!el.clientWidth) return;
-                const idx = Math.round(el.scrollLeft / el.clientWidth);
-                if (idx !== activeImg && idx >= 0 && idx < galleryImages.length) setActiveImg(idx);
-              }}
-              className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            >
-              {galleryImages.map((path, idx) => (
-                <div
-                  key={`${selectedColor}-${path}`}
-                  className="w-full shrink-0 snap-center h-72 sm:h-80 flex items-center justify-center bg-white px-4 py-4"
-                >
-                  <img
-                    src={shopImageUrl(path)}
-                    alt={`${product.name} ${selectedColor || ''} view ${idx + 1}`}
-                    className="max-h-full max-w-full object-contain"
-                  />
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="h-72 flex items-center justify-center bg-stone-50">
-              <Smartphone className="w-20 h-20 text-stone-200" />
+        <div ref={heroBoxRef} className="relative overflow-hidden">
+          <div
+            className={`transition-all duration-300 ${
+              isHeroUnavailable ? 'blur-[3px] grayscale-[45%] opacity-60 scale-105' : ''
+            }`}
+          >
+            {galleryImages.length > 0 ? (
+              <div
+                ref={galleryRef}
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  if (!el.clientWidth) return;
+                  const idx = Math.round(el.scrollLeft / el.clientWidth);
+                  if (idx !== activeImg && idx >= 0 && idx < galleryImages.length) setActiveImg(idx);
+                }}
+                className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {galleryImages.map((path, idx) => (
+                  <div
+                    key={`${selectedColor}-${path}`}
+                    className="w-full shrink-0 snap-center h-72 sm:h-80 flex items-center justify-center bg-white px-4 py-4"
+                  >
+                    <img
+                      src={shopImageUrl(path)}
+                      alt={`${product.name} ${selectedColor || ''} view ${idx + 1}`}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="h-72 flex items-center justify-center bg-stone-50">
+                <Smartphone className="w-20 h-20 text-stone-200" />
+              </div>
+            )}
+          </div>
+
+          {isHeroUnavailable && (
+            <div className="absolute inset-0 bg-stone-900/15 flex items-center justify-center pointer-events-none z-10">
+              <span className="px-4 py-1.5 rounded-full bg-stone-900/85 text-white text-xs font-extrabold tracking-wider uppercase shadow-lg backdrop-blur-xs">
+                {!displayInStock
+                  ? 'Out of Stock'
+                  : isRefurbished
+                    ? 'In Your Cart'
+                    : `All ${displayStockQty} in Cart`}
+              </span>
             </div>
           )}
 
@@ -638,9 +679,17 @@ export const ProductDetailPage = () => {
                       } ${colorOutOfStock ? 'opacity-60' : ''}`}
                     >
                       {swatchUrl ? (
-                        <img src={swatchUrl} alt={c} className="w-full h-full object-contain" />
+                        <img
+                          src={swatchUrl}
+                          alt={c}
+                          className={`w-full h-full object-contain transition-all ${
+                            colorOutOfStock ? 'blur-[1.5px] grayscale-[45%] opacity-60' : ''
+                          }`}
+                        />
                       ) : (
-                        <Smartphone className="w-6 h-6 text-stone-300" />
+                        <Smartphone
+                          className={`w-6 h-6 text-stone-300 ${colorOutOfStock ? 'blur-[1.5px] opacity-60' : ''}`}
+                        />
                       )}
                       {colorOutOfStock && (
                         <span className="absolute top-1 right-1 px-1 rounded bg-rose-600 text-white text-[7.5px] font-bold">
@@ -688,16 +737,37 @@ export const ProductDetailPage = () => {
               Inclusive of all taxes · GST invoice included
             </p>
 
-            {!isRefurbished && displayInStock && trackStock && displayStockQty > 0 && displayStockQty <= 5 && (
+            {!isRefurbished && displayInStock && trackStock && displayStockQty > 0 && isMaxInCart && (
+              <p className="text-[11px] font-semibold text-stone-600">
+                All {displayStockQty} available unit{displayStockQty === 1 ? '' : 's'} are already in your cart.
+              </p>
+            )}
+            {!isRefurbished && displayInStock && trackStock && displayStockQty > 0 && !isMaxInCart && remainingQty <= 5 && (
               <p className="text-[11px] font-semibold text-amber-700">
-                Hurry — only {displayStockQty} left for {specSummary.join(' · ') || 'this item'}!
+                Hurry — only {remainingQty} left for {specSummary.join(' · ') || 'this item'}!
               </p>
             )}
           </div>
 
           {/* Compact, Short & Professional Buy Row */}
           <div className="pt-0.5 flex items-center gap-2">
-            {displayInStock && displayPrice > 0 ? (
+            {!displayInStock || displayPrice <= 0 ? (
+              <button
+                type="button"
+                onClick={() => navigate(`/inquiry?type=${isRefurbished ? 'mobile&condition=refurbished' : 'mobile'}`)}
+                className="h-9 px-4 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer"
+              >
+                Out of Stock — Send Inquiry
+              </button>
+            ) : isMaxInCart ? (
+              <Link
+                to="/cart"
+                className="h-9 px-4 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold inline-flex items-center gap-1.5"
+              >
+                <ShoppingCart className="w-3.5 h-3.5" />
+                {isRefurbished ? 'Already in Cart — View Cart' : `All ${displayStockQty} in Cart — View Cart`}
+              </Link>
+            ) : (
               <>
                 <button
                   type="button"
@@ -719,14 +789,6 @@ export const ProductDetailPage = () => {
                   {busy ? 'Adding...' : 'Buy Now'}
                 </button>
               </>
-            ) : (
-              <button
-                type="button"
-                onClick={() => navigate(`/inquiry?type=${isRefurbished ? 'mobile&condition=refurbished' : 'mobile'}`)}
-                className="h-9 px-4 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer"
-              >
-                Out of Stock — Send Inquiry
-              </button>
             )}
           </div>
         </section>
@@ -922,6 +984,10 @@ export const ProductDetailPage = () => {
               {similarItems.map((item) => {
                 const imgUrl = shopImageUrl(item.primaryImage || item.images?.[0]);
                 const targetKind = item.itemType === 'refurbished' ? 'refurbished' : 'product';
+                const simPicked = pickDefaultVariant(item);
+                const simOut = !item.inStock || (item.trackStock !== false && simPicked.stockQty <= 0 && item.itemType !== 'refurbished');
+                const simMaxed = !simOut && getRemainingStock(item, simPicked, cartQtyMap) <= 0;
+                const simUnavailable = simOut || simMaxed;
                 const disc =
                   item.discountPercent ??
                   (item.mrp && item.price && item.mrp > item.price
@@ -933,32 +999,44 @@ export const ProductDetailPage = () => {
                     to={`/product/${targetKind}/${item.id}`}
                     className="w-40 shrink-0 snap-start rounded-2xl border border-stone-200/80 bg-white overflow-hidden flex flex-col hover:border-[#b55b1f]/60 transition-colors shadow-2xs"
                   >
-                    <div className="relative aspect-square bg-stone-50/70 p-2.5 flex items-center justify-center">
-                      {imgUrl ? (
-                        <img
-                          src={imgUrl}
-                          alt={item.name}
-                          className="w-full h-full object-contain"
-                        />
-                      ) : (
-                        <Smartphone className="w-10 h-10 text-stone-200" />
-                      )}
+                    <div className="relative aspect-square bg-stone-50/70 p-2.5 flex items-center justify-center overflow-hidden">
+                      <div
+                        className={`w-full h-full flex items-center justify-center transition-all ${
+                          simUnavailable ? 'blur-[2.5px] grayscale-[45%] opacity-60 scale-105' : ''
+                        }`}
+                      >
+                        {imgUrl ? (
+                          <img
+                            src={imgUrl}
+                            alt={item.name}
+                            className="w-full h-full object-contain"
+                          />
+                        ) : (
+                          <Smartphone className="w-10 h-10 text-stone-200" />
+                        )}
+                      </div>
                       {isRefurbished && item.grade ? (
-                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#4D9E11] text-white text-[9px] font-bold">
+                        <span className="absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded bg-[#4D9E11] text-white text-[9px] font-bold">
                           Grade {item.grade}
                         </span>
                       ) : item.isFeatured ? (
-                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#b55b1f] text-white text-[9px] font-bold">
+                        <span className="absolute top-2 left-2 z-10 px-1.5 py-0.5 rounded bg-[#b55b1f] text-white text-[9px] font-bold">
                           Featured
                         </span>
                       ) : null}
-                      {!item.inStock && (
-                        <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-stone-800/85 text-white text-[9px] font-semibold">
-                          Out of stock
-                        </span>
+                      {simUnavailable && (
+                        <div className="absolute inset-0 bg-stone-900/15 flex items-center justify-center pointer-events-none">
+                          <span className="px-2.5 py-1 rounded-full bg-stone-900/85 text-white text-[9px] font-extrabold tracking-wide uppercase shadow-sm backdrop-blur-xs">
+                            {simOut
+                              ? 'Out of Stock'
+                              : item.itemType === 'refurbished'
+                                ? 'In Your Cart'
+                                : `All ${simPicked.stockQty} in Cart`}
+                          </span>
+                        </div>
                       )}
                     </div>
-                    <div className="p-2.5 space-y-1 flex-1 flex flex-col">
+                    <div className={`p-2.5 space-y-1 flex-1 flex flex-col ${simUnavailable ? 'opacity-70' : ''}`}>
                       <p className="text-[11.5px] font-semibold text-stone-800 leading-snug line-clamp-2">
                         {item.name}
                       </p>

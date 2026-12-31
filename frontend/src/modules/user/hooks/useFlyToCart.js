@@ -12,6 +12,7 @@ export const pickDefaultVariant = (product) => {
       color: product.color || '',
       price: Number(product.price) || 0,
       mrp: product.mrp ?? null,
+      stockQty: product.inStock ? 1 : 0,
     };
   }
   const rows = product?.variantPricing ?? [];
@@ -24,6 +25,7 @@ export const pickDefaultVariant = (product) => {
       color: picked.color ?? '',
       price: Number(picked.price) || 0,
       mrp: picked.mrp ?? product.mrp ?? null,
+      stockQty: Number(picked.stockQty) || 0,
     };
   }
   return {
@@ -31,7 +33,52 @@ export const pickDefaultVariant = (product) => {
     color: product?.color || product?.colors?.[0] || '',
     price: Number(product?.price) || 0,
     mrp: product?.mrp ?? null,
+    stockQty: Number(product?.stockQty) || 0,
   };
+};
+
+const normKeyPart = (val) => String(val ?? '').trim().toLowerCase();
+
+/** Stable lookup key matching cart row identity (refurbished units are unique by refId). */
+export const cartItemKey = (itemType, refId, variant = '', color = '') =>
+  itemType === 'refurbished'
+    ? `refurbished::${String(refId ?? '')}`
+    : `${itemType || 'product'}::${String(refId ?? '')}::${normKeyPart(variant)}::${normKeyPart(color)}`;
+
+/** Maps each cart row key to the quantity currently sitting in the customer's cart. */
+export const buildCartQtyMap = (cart) => {
+  const map = new Map();
+  for (const row of cart?.items ?? []) {
+    const key = cartItemKey(row.itemType, row.refId, row.variant, row.color);
+    map.set(key, (map.get(key) || 0) + (Number(row.qty) || 0));
+  }
+  return map;
+};
+
+/** Returns how many units of a specific selection are already in the customer's cart. */
+export const getCartQtyForSelection = (itemType, refId, variant, color, cartQtyMap) => {
+  if (!cartQtyMap) return 0;
+  return cartQtyMap.get(cartItemKey(itemType, refId, variant, color)) || 0;
+};
+
+/** Remaining units this customer can still add before hitting stock limit (Infinity when untracked). */
+export const getRemainingStock = (product, selection, cartQtyMap) => {
+  if (!product) return 0;
+  if (product.itemType === 'refurbished') {
+    if (!product.inStock) return 0;
+    const inCart = getCartQtyForSelection('refurbished', product.id, '', '', cartQtyMap);
+    return Math.max(0, 1 - inCart);
+  }
+  if (product.trackStock === false) return Infinity;
+  const maxStock = Math.max(0, Number(selection?.stockQty ?? product.stockQty) || 0);
+  const inCart = getCartQtyForSelection(
+    product.itemType || 'product',
+    product.id,
+    selection?.variant,
+    selection?.color,
+    cartQtyMap
+  );
+  return Math.max(0, maxStock - inCart);
 };
 
 /**

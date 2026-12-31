@@ -97,11 +97,24 @@ export const WishlistPage = () => {
                 onClick={() => navigate(`/product/${w.itemType === 'refurbished' ? 'refurbished' : 'product'}/${p.id}`)}
                 className="bg-white rounded-2xl border border-stone-200 p-3 flex gap-3 shadow-2xs cursor-pointer"
               >
-                <div className="w-20 h-20 rounded-xl bg-stone-50 flex items-center justify-center shrink-0 overflow-hidden p-1">
-                  {img ? <img src={img} alt={p.name} className="w-full h-full object-contain" /> : <Smartphone className="w-7 h-7 text-stone-300" />}
+                <div className="relative w-20 h-20 rounded-xl bg-stone-50 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                  <div
+                    className={`w-full h-full flex items-center justify-center transition-all ${
+                      !p.inStock ? 'blur-[2.5px] grayscale-[45%] opacity-60 scale-105' : ''
+                    }`}
+                  >
+                    {img ? <img src={img} alt={p.name} className="w-full h-full object-contain" /> : <Smartphone className="w-7 h-7 text-stone-300" />}
+                  </div>
+                  {!p.inStock && (
+                    <div className="absolute inset-0 bg-stone-900/15 flex items-center justify-center pointer-events-none">
+                      <span className="px-1.5 py-0.5 rounded-full bg-stone-900/85 text-white text-[8px] font-extrabold tracking-wide uppercase">
+                        Out
+                      </span>
+                    </div>
+                  )}
                 </div>
                 <div className="flex-1 min-w-0 flex flex-col justify-between">
-                  <div>
+                  <div className={!p.inStock ? 'opacity-70' : ''}>
                     <h3 className="text-xs font-bold text-stone-900 truncate">{p.name}</h3>
                     <p className="text-[10.5px] text-stone-500 truncate">
                       {[w.variant || p.variant, w.color || p.color].filter(Boolean).join(' · ') || p.brand}

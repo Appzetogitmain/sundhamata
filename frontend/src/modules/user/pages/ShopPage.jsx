@@ -19,7 +19,13 @@ import {
 import { shopImageUrl, shopService, subscribeCartCount, getCachedCartCount } from '../../../services/shopService';
 import { formatINR } from '../../../utils/formatters';
 import { FloatingCartBar, FlyToCartLayer } from '../components/FlyToCartLayer';
-import { pickDefaultVariant, useFlyToCart } from '../hooks/useFlyToCart';
+import {
+  buildCartQtyMap,
+  getCartQtyForSelection,
+  getRemainingStock,
+  pickDefaultVariant,
+  useFlyToCart,
+} from '../hooks/useFlyToCart';
 
 const extractCartThumbs = (cart) => {
   const seen = new Set();
@@ -92,6 +98,7 @@ export const ShopPage = () => {
   const [cartCount, setCartCount] = useState(getCachedCartCount());
   const [cartSubtotal, setCartSubtotal] = useState(0);
   const [cartThumbs, setCartThumbs] = useState([]);
+  const [cartQtyMap, setCartQtyMap] = useState(() => new Map());
   const [dockDismissed, setDockDismissed] = useState(false);
   const [lastSubtitle, setLastSubtitle] = useState('');
   const [busyId, setBusyId] = useState(null);
@@ -99,14 +106,17 @@ export const ShopPage = () => {
   const [toast, setToast] = useState('');
   const { flyingItems, bagPulse, launchFly, dockRef } = useFlyToCart();
 
+  const applyCartSnapshot = (cart) => {
+    setCartSubtotal(Number(cart?.subtotal) || 0);
+    setCartThumbs(extractCartThumbs(cart));
+    setCartQtyMap(buildCartQtyMap(cart));
+  };
+
   useEffect(() => {
     const unsub = subscribeCartCount(setCartCount);
     shopService
       .getCart()
-      .then((cart) => {
-        setCartSubtotal(Number(cart?.subtotal) || 0);
-        setCartThumbs(extractCartThumbs(cart));
-      })
+      .then(applyCartSnapshot)
       .catch(() => {});
     shopService
       .listWishlist()
@@ -187,15 +197,12 @@ export const ShopPage = () => {
 
   const quickAddCart = async (e, product) => {
     e.stopPropagation();
-    if (!product.inStock) return;
     const picked = pickDefaultVariant(product);
-    if (picked.price <= 0) return;
+    const remaining = getRemainingStock(product, picked, cartQtyMap);
+    if (!product.inStock || picked.price <= 0 || remaining <= 0 || busyId === product.id) return;
 
     const sourceEl = e.currentTarget.closest('article')?.querySelector('[data-product-img]');
     const thumbUrl = shopImageUrl(product.primaryImage);
-    setDockDismissed(false);
-    setLastSubtitle(formatTitle(product.name));
-    launchFly(sourceEl, thumbUrl);
 
     setBusyId(product.id);
     try {
@@ -206,12 +213,16 @@ export const ShopPage = () => {
         color: picked.color,
         qty: 1,
       });
-      setCartSubtotal(Number(cart?.subtotal) || 0);
-      setCartThumbs(extractCartThumbs(cart));
+      // Only animate & open the cart dock after the server confirms the item was added
+      applyCartSnapshot(cart);
+      setDockDismissed(false);
+      setLastSubtitle(formatTitle(product.name));
+      launchFly(sourceEl, thumbUrl);
       setAddedId(product.id);
       setTimeout(() => setAddedId((prev) => (prev === product.id ? null : prev)), 1200);
     } catch (err) {
       showToast(err.message || 'Could not add to cart');
+      shopService.getCart().then(applyCartSnapshot).catch(() => {});
     } finally {
       setBusyId(null);
     }
@@ -464,6 +475,16 @@ export const ShopPage = () => {
               const titleLabel = formatTitle(p.name);
               const picked = pickDefaultVariant(p);
               const metaText = formatMeta(picked.variant, picked.color);
+              const inCartQty = getCartQtyForSelection(p.itemType, p.id, picked.variant, picked.color, cartQtyMap);
+              const remainingQty = getRemainingStock(p, picked, cartQtyMap);
+              const isOutOfStock = !p.inStock || (p.trackStock !== false && picked.stockQty <= 0 && p.itemType !== 'refurbished');
+              const isMaxInCart = !isOutOfStock && remainingQty <= 0;
+              const isUnavailable = isOutOfStock || isMaxInCart;
+              const badgeLabel = isOutOfStock
+                ? 'Out of Stock'
+                : p.itemType === 'refurbished'
+                  ? 'In Your Cart'
+                  : `All ${picked.stockQty} in Cart`;
               const isBusy = busyId === p.id;
               const isAdded = addedId === p.id;
 
@@ -475,19 +496,36 @@ export const ShopPage = () => {
                 >
                   {/* Full-Bleed Clean Image Stage (no nested borders!) */}
                   <div data-product-img className="relative aspect-[1/1] bg-white flex items-center justify-center overflow-hidden">
-                    {img ? (
-                      <img
-                        src={img}
-                        alt={titleLabel}
-                        loading="lazy"
-                        className="w-full h-full object-contain p-3 mix-blend-multiply group-hover:scale-[1.04] transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-gradient-to-br from-[#FBF6F1] via-[#F7EFE7] to-[#F3E7DB] flex flex-col items-center justify-center gap-1.5 relative">
-                        <span className="text-[22px] font-black tracking-tight text-[#b55b1f]/18 uppercase select-none">
-                          {brandLabel || 'STORE'}
+                    <div
+                      className={`w-full h-full flex items-center justify-center transition-all duration-300 ${
+                        isUnavailable ? 'blur-[3px] grayscale-[45%] opacity-60 scale-105' : ''
+                      }`}
+                    >
+                      {img ? (
+                        <img
+                          src={img}
+                          alt={titleLabel}
+                          loading="lazy"
+                          className={`w-full h-full object-contain p-3 mix-blend-multiply transition-transform duration-300 ${
+                            !isUnavailable ? 'group-hover:scale-[1.04]' : ''
+                          }`}
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-[#FBF6F1] via-[#F7EFE7] to-[#F3E7DB] flex flex-col items-center justify-center gap-1.5 relative">
+                          <span className="text-[22px] font-black tracking-tight text-[#b55b1f]/18 uppercase select-none">
+                            {brandLabel || 'STORE'}
+                          </span>
+                          <EmptyIcon className="w-6 h-6 text-[#b55b1f]/45" />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Centered Out of Stock / Max in Cart Overlay */}
+                    {isUnavailable && (
+                      <div className="absolute inset-0 bg-stone-900/15 flex items-center justify-center pointer-events-none">
+                        <span className="px-3 py-1 rounded-full bg-stone-900/85 text-white text-[9.5px] font-extrabold tracking-wider uppercase shadow-md backdrop-blur-xs text-center leading-tight">
+                          {badgeLabel}
                         </span>
-                        <EmptyIcon className="w-6 h-6 text-[#b55b1f]/45" />
                       </div>
                     )}
 
@@ -496,38 +534,32 @@ export const ShopPage = () => {
                       type="button"
                       onClick={(e) => toggleWishlist(e, p)}
                       aria-label={wished ? 'Remove from wishlist' : 'Save to wishlist'}
-                      className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/95 ring-1 ring-stone-900/8 flex items-center justify-center cursor-pointer shadow-xs active:scale-90 transition-transform"
+                      className="absolute top-2 right-2 z-10 w-7 h-7 rounded-full bg-white/95 ring-1 ring-stone-900/8 flex items-center justify-center cursor-pointer shadow-xs active:scale-90 transition-transform"
                     >
                       <Heart className={`w-3.5 h-3.5 ${wished ? 'fill-rose-500 text-rose-500' : 'text-stone-400'}`} />
                     </button>
 
                     {/* Top-left Discount or Featured Pill */}
                     {p.discountPercent > 0 ? (
-                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[9px] font-bold shadow-xs">
+                      <span className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[9px] font-bold shadow-xs">
                         {p.discountPercent}% OFF
                       </span>
                     ) : p.isFeatured && p.itemType !== 'refurbished' ? (
-                      <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-[#b55b1f] text-white text-[9px] font-bold inline-flex items-center gap-0.5 shadow-xs">
+                      <span className="absolute top-2 left-2 z-10 px-2 py-0.5 rounded-full bg-[#b55b1f] text-white text-[9px] font-bold inline-flex items-center gap-0.5 shadow-xs">
                         <Sparkles className="w-2.5 h-2.5" /> Popular
                       </span>
                     ) : null}
 
                     {/* Bottom-left Refurbished Grade */}
                     {p.itemType === 'refurbished' && (
-                      <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[9.5px] font-bold shadow-xs">
+                      <span className="absolute bottom-2 left-2 z-10 px-2 py-0.5 rounded-full bg-emerald-700 text-white text-[9.5px] font-bold shadow-xs">
                         Grade {p.grade}
-                      </span>
-                    )}
-
-                    {!p.inStock && (
-                      <span className="absolute inset-x-0 bottom-0 py-1 bg-stone-900/80 text-white text-[9.5px] font-bold text-center tracking-wide">
-                        OUT OF STOCK
                       </span>
                     )}
                   </div>
 
                   {/* Card Info */}
-                  <div className="p-2.5 pt-2 border-t border-stone-100/90 flex-1 flex flex-col justify-between gap-2.5">
+                  <div className={`p-2.5 pt-2 border-t border-stone-100/90 flex-1 flex flex-col justify-between gap-2.5 ${isUnavailable ? 'opacity-70' : ''}`}>
                     <div className="min-w-0">
                       {brandLabel && (
                         <span className="block text-[9.5px] font-bold uppercase tracking-[0.06em] text-[#b55b1f] truncate">
@@ -557,27 +589,36 @@ export const ShopPage = () => {
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={!p.inStock || p.price <= 0 || isBusy}
-                        onClick={(e) => quickAddCart(e, p)}
-                        aria-label={`Add ${titleLabel} to cart`}
-                        className={`px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all shrink-0 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
-                          isAdded
-                            ? 'bg-emerald-700 text-white'
-                            : 'bg-[#b55b1f] hover:bg-[#964917] text-white shadow-[0_2px_8px_-2px_rgba(181,91,31,0.55)]'
-                        }`}
-                      >
-                        {isAdded ? (
-                          <>
-                            <Check className="w-3 h-3 stroke-[3]" /> Added
-                          </>
-                        ) : (
-                          <>
-                            <Plus className="w-3 h-3 stroke-[3]" /> Add
-                          </>
-                        )}
-                      </button>
+                      {isUnavailable ? (
+                        <span
+                          className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-stone-200/90 text-stone-500 shrink-0 select-none"
+                          aria-label={`${titleLabel} is ${badgeLabel.toLowerCase()}`}
+                        >
+                          {isOutOfStock ? 'Out' : p.itemType === 'refurbished' ? 'In Cart' : `Max ${inCartQty}`}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={p.price <= 0 || isBusy}
+                          onClick={(e) => quickAddCart(e, p)}
+                          aria-label={`Add ${titleLabel} to cart`}
+                          className={`px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all shrink-0 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
+                            isAdded
+                              ? 'bg-emerald-700 text-white'
+                              : 'bg-[#b55b1f] hover:bg-[#964917] text-white shadow-[0_2px_8px_-2px_rgba(181,91,31,0.55)]'
+                          }`}
+                        >
+                          {isAdded ? (
+                            <>
+                              <Check className="w-3 h-3 stroke-[3]" /> Added
+                            </>
+                          ) : (
+                            <>
+                              <Plus className="w-3 h-3 stroke-[3]" /> Add
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </article>
