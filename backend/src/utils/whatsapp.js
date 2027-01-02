@@ -67,6 +67,50 @@ export const buildConsolidatedSparePartsMessage = ({
   return lines.join('\n');
 };
 
+/**
+ * Builds a WhatsApp message for a spare-part rejection, return, or exchange.
+ * Strictly omits any prices, costs, or payable differences.
+ */
+export const buildPartIssueWhatsAppMessage = ({
+  vendorName,
+  issueCode,
+  batchCode,
+  type,
+  refCode,
+  deviceLabel,
+  partName,
+  qty = 1,
+  reasonLabel,
+  note = null,
+}) => {
+  const heading =
+    type === 'exchange'
+      ? `We need to *exchange* the following spare part (*${issueCode}* · Batch ${batchCode}):`
+      : type === 'rejection'
+        ? `We could not accept the following spare part at delivery (*${issueCode}* · Batch ${batchCode}):`
+        : `We are *returning* the following spare part (*${issueCode}* · Batch ${batchCode}):`;
+
+  const lines = [
+    `Hello ${vendorName || 'Sir'},`,
+    '',
+    heading,
+    '',
+    `*${refCode} — ${deviceLabel}*`,
+    `• Part: ${partName} — Qty: ${qty}`,
+    `• Reason: ${reasonLabel}`,
+  ];
+  if (note && String(note).trim()) {
+    lines.push(`• Note: ${String(note).trim()}`);
+  }
+  lines.push(
+    '',
+    type === 'exchange'
+      ? 'Please arrange the correct replacement and confirm availability. Thank you!'
+      : 'Please collect the part and update your records accordingly. Thank you!'
+  );
+  return lines.join('\n');
+};
+
 export const buildWhatsAppUrl = (mobile, message) => {
   const phone = formatWhatsAppPhone(mobile);
   if (!phone) return null;

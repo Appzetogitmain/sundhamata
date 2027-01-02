@@ -26,6 +26,7 @@ import { notifyCustomer } from './push.service.js';
 import { linkRepairJobToPurchase, unlinkRepairJobPurchase } from './repair.service.js';
 import { linkOnlineOrderToPurchase, unlinkOnlineOrderPurchase } from './commerce.service.js';
 import { deductStockForSaleLine, restoreStockForSaleLine } from './inventory.service.js';
+import { allocateCostForSale, restoreCostAllocations } from './vendorPurchase.service.js';
 import {
   createExchangeUnitFromPurchase,
   deleteExchangeUnitsForDeletedPurchase,
@@ -383,6 +384,31 @@ export const createPurchase = async (input, admin, { occurredAt } = {}) => {
                 stockProductId: stockResult.stockProductId,
                 stockDeductedQty: stockResult.stockDeductedQty,
                 stockVariantKey: stockResult.stockVariantKey,
+              },
+            },
+            { session }
+          );
+        }
+        if (docs[i].category !== 'service') {
+          const costResult = await allocateCostForSale({
+            productId: stockResult.stockProductId ?? null,
+            productName: docs[i].product?.name ?? '',
+            variant: docs[i].product?.variant ?? '',
+            color: docs[i].product?.color ?? '',
+            imei: docs[i].product?.imei ?? null,
+            qty: docs[i].product?.quantity ?? 1,
+            netRevenueExGst: docs[i].pricing?.baseAmount ?? 0,
+            refType: 'purchase',
+            refId: lineDoc._id,
+            ctx,
+          });
+          await Purchase.updateOne(
+            { _id: lineDoc._id },
+            {
+              $set: {
+                costAllocations: costResult.costAllocations,
+                totalCost: costResult.totalCost,
+                grossProfit: costResult.grossProfit,
               },
             },
             { session }
@@ -834,6 +860,9 @@ export const cancelPurchase = async (id, reason, admin) => {
         admin,
         ctx,
       });
+      if (purchase.costAllocations?.length) {
+        await restoreCostAllocations({ costAllocations: purchase.costAllocations, ctx });
+      }
     }
 
     // The coupon used on this bill can be used again once the whole bill is cancelled
@@ -932,6 +961,9 @@ export const deletePurchase = async (id, admin) => {
             admin,
             ctx,
           });
+          if (activeLine.costAllocations?.length) {
+            await restoreCostAllocations({ costAllocations: activeLine.costAllocations, ctx });
+          }
         }
       }
     }

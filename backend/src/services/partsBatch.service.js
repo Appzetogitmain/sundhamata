@@ -1,5 +1,17 @@
 import mongoose from 'mongoose';
-import { PartsOrderBatch, RefurbishedPhone, RepairJob, Vendor, nextSequence } from '../models/index.js';
+import {
+  PartIssue,
+  PartsOrderBatch,
+  RefurbishedPhone,
+  RepairJob,
+  Vendor,
+  nextSequence,
+} from '../models/index.js';
+import {
+  PART_ISSUE_REASON_LABELS,
+  PART_ISSUE_SEQUENCE,
+  formatPartIssueCode,
+} from '../models/PartIssue.js';
 import { ACTIVE_REPAIR_STATUSES, formatRepairCode } from '../models/RepairJob.js';
 import { formatRefurbishedCode } from '../models/RefurbishedPhone.js';
 import { formatVendorCode } from '../models/Vendor.js';
@@ -11,7 +23,13 @@ import {
 import { ApiError } from '../utils/ApiError.js';
 import { buildPagination, containsRegex, paginated } from '../utils/query.js';
 import { runAtomic } from '../utils/transaction.js';
-import { buildConsolidatedSparePartsMessage, buildWhatsAppUrl } from '../utils/whatsapp.js';
+import {
+  buildConsolidatedSparePartsMessage,
+  buildPartIssueWhatsAppMessage,
+  buildWhatsAppUrl,
+} from '../utils/whatsapp.js';
+import { resolveProofByKey } from './partIssueProof.service.js';
+import { serializePartIssue } from './partIssue.service.js';
 
 const roundMoney = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const WHATSAPP_URL_WARN_LENGTH = 2000;
@@ -22,12 +40,14 @@ const deviceLabelOfRepair = (job) =>
 const deviceLabelOfRefurbished = (unit) =>
   [unit.brand, unit.model, unit.variant].filter((x) => x && x !== '—').join(' ').trim() || 'Refurbished Phone';
 
-const serializeBatch = (b) => {
+const serializeBatch = (b, openExMap = new Map()) => {
   const whatsappUrl = buildWhatsAppUrl(b.vendorMobile, b.messageText || '');
   const uniqueJobs = new Set((b.items ?? []).map((i) => `${i.sourceType}:${i.sourceId.toString()}`)).size;
   const receivedCount = (b.items ?? []).filter((i) => i.status === 'received').length;
   const requestedCount = (b.items ?? []).filter((i) => i.status === 'requested').length;
-  const returnedCount = (b.items ?? []).filter((i) => i.status === 'returned_pending').length;
+  const returnedCount = (b.items ?? []).filter(
+    (i) => i.status === 'returned_pending' || i.status === 'returned' || i.status === 'rejected'
+  ).length;
 
   return {
     id: b._id.toString(),
@@ -63,6 +83,12 @@ const serializeBatch = (b) => {
       vendorCost: it.vendorCost ?? 0,
       vendorAmount: it.vendorAmount ?? 0,
       customerPrice: it.customerPrice ?? 0,
+      returnedQty: it.returnedQty ?? 0,
+      exchangedQty: it.exchangedQty ?? 0,
+      openExchangeQty: openExMap.get(it._id.toString()) ?? 0,
+      rejectedReason: it.rejectedReason ?? null,
+      adjustmentAmount: it.adjustmentAmount ?? 0,
+      lastIssueId: it.lastIssueId ? it.lastIssueId.toString() : null,
       receivedAt: it.receivedAt ?? null,
     })),
     requestedAt: b.requestedAt,
@@ -428,8 +454,21 @@ export const listPartsBatches = async ({ page = 1, limit = 25, status = 'all', s
   counts.active = activeCount;
   counts.history = Math.max(0, counts.all - activeCount);
 
+  const batchIds = rows.map((b) => b._id);
+  const openExRows = batchIds.length
+    ? await PartIssue.find(
+        { batchId: { $in: batchIds }, type: 'exchange', status: 'open' },
+        { batchItemId: 1, qty: 1 }
+      ).lean()
+    : [];
+  const openExMap = new Map();
+  for (const r of openExRows) {
+    const k = r.batchItemId.toString();
+    openExMap.set(k, (openExMap.get(k) ?? 0) + (Number(r.qty) || 0));
+  }
+
   return {
-    ...paginated(rows.map(serializeBatch), { page, limit }, total),
+    ...paginated(rows.map((b) => serializeBatch(b, openExMap)), { page, limit }, total),
     counts,
   };
 };
@@ -437,7 +476,16 @@ export const listPartsBatches = async ({ page = 1, limit = 25, status = 'all', s
 export const getPartsBatch = async (id) => {
   const batch = await PartsOrderBatch.findById(id).lean();
   if (!batch) throw ApiError.notFound('WhatsApp parts batch not found');
-  return serializeBatch(batch);
+  const openExRows = await PartIssue.find(
+    { batchId: batch._id, type: 'exchange', status: 'open' },
+    { batchItemId: 1, qty: 1 }
+  ).lean();
+  const openExMap = new Map();
+  for (const r of openExRows) {
+    const k = r.batchItemId.toString();
+    openExMap.set(k, (openExMap.get(k) ?? 0) + (Number(r.qty) || 0));
+  }
+  return serializeBatch(batch, openExMap);
 };
 
 // ---- Receive Across Multiple Jobs in One Submit -------------------------
@@ -453,7 +501,16 @@ const recomputeBatchStatus = (batch) => {
   return receivedCount > 0 ? 'partial' : 'requested';
 };
 
-export const receivePartsBatch = async (id, { items = [] }, admin) => {
+export const receivePartsBatch = async (id, { items = [], rejections = [] }, admin) => {
+  // Pre-validate all rejection proof photos (mandatory for reason === 'damaged') before opening tx.
+  const proofMap = new Map();
+  for (const rej of rejections) {
+    const proof = await resolveProofByKey(rej.proofKey, admin, {
+      required: rej.reason === 'damaged',
+    });
+    proofMap.set(String(rej.itemId), proof);
+  }
+
   const result = await runAtomic(async (ctx) => {
     const { session, onRollback } = ctx;
     const batch = await PartsOrderBatch.findById(id).session(session);
@@ -468,6 +525,13 @@ export const receivePartsBatch = async (id, { items = [] }, admin) => {
     }
 
     const checkedMap = new Map(items.map((it) => [String(it.itemId), it]));
+    const rejectMap = new Map(rejections.map((r) => [String(r.itemId), r]));
+    for (const itemId of checkedMap.keys()) {
+      if (rejectMap.has(itemId)) {
+        throw ApiError.unprocessable('A part cannot be marked both received and rejected.');
+      }
+    }
+
     const bySource = new Map();
     for (const bi of pendingBatchItems) {
       const key = `${bi.sourceType}:${bi.sourceId.toString()}:${bi.partRequestId.toString()}`;
@@ -483,9 +547,77 @@ export const receivePartsBatch = async (id, { items = [] }, admin) => {
     }
 
     const now = new Date();
+    const batchCode = formatPartsBatchCode(batch.batchNumber);
     let totalVendorAdded = 0;
     let receivedCount = 0;
     let returnedCount = 0;
+    let rejectedCount = 0;
+    const createdIssues = [];
+
+    const createRejectionIssue = async (bi, rej) => {
+      const issueNumber = await nextSequence(PART_ISSUE_SEQUENCE, session);
+      const issueCode = formatPartIssueCode(issueNumber, 'rejection');
+      const reasonLabel = PART_ISSUE_REASON_LABELS[rej.reason] ?? rej.reason;
+      const whatsappMessage = buildPartIssueWhatsAppMessage({
+        vendorName: batch.vendorContactPerson || batch.vendorName,
+        issueCode,
+        batchCode,
+        type: 'rejection',
+        refCode: bi.refCode,
+        deviceLabel: bi.deviceLabel,
+        partName: bi.name,
+        qty: bi.qty,
+        reasonLabel,
+        note: rej.note ?? null,
+      });
+      const issueId = new mongoose.Types.ObjectId();
+      const [issueDoc] = await PartIssue.create(
+        [
+          {
+            _id: issueId,
+            issueNumber,
+            type: 'rejection',
+            status: 'resolved',
+            batchId: batch._id,
+            batchCode,
+            batchItemId: bi._id,
+            vendorId: batch.vendorId,
+            vendorCode: batch.vendorCode ?? null,
+            vendorName: batch.vendorName,
+            vendorMobile: batch.vendorMobile,
+            sourceType: bi.sourceType,
+            sourceId: bi.sourceId,
+            refCode: bi.refCode,
+            deviceLabel: bi.deviceLabel,
+            partId: bi.partId,
+            partName: bi.name,
+            orderedQty: bi.qty,
+            qty: bi.qty,
+            reason: rej.reason,
+            note: rej.note?.trim() || null,
+            requeue: rej.requeue !== false,
+            proofImage: proofMap.get(bi._id.toString()) ?? null,
+            oldVendorCost: 0,
+            oldVendorAmount: 0,
+            vendorDelta: 0,
+            oldCustomerPrice: 0,
+            whatsappMessage,
+            resolvedAt: now,
+            resolvedBy: admin._id,
+            createdBy: admin._id,
+            updatedBy: admin._id,
+          },
+        ],
+        { session }
+      );
+      onRollback(() => PartIssue.deleteOne({ _id: issueId }));
+      bi.status = 'rejected';
+      bi.rejectedReason = rej.reason;
+      bi.returnedQty = bi.qty;
+      bi.lastIssueId = issueId;
+      createdIssues.push(issueDoc.toObject());
+      rejectedCount += 1;
+    };
 
     for (const group of bySource.values()) {
       let groupVendorTotal = 0;
@@ -500,6 +632,7 @@ export const receivePartsBatch = async (id, { items = [] }, admin) => {
           for (const bi of group.batchItems) {
             const part = job.parts.id(bi.partId);
             const checked = checkedMap.get(bi._id.toString());
+            const rejected = rejectMap.get(bi._id.toString());
             if (checked) {
               const qty = Number(bi.qty) || 1;
               const vendorCost = roundMoney(checked.vendorCost);
@@ -525,6 +658,19 @@ export const receivePartsBatch = async (id, { items = [] }, admin) => {
               groupVendorTotal = roundMoney(groupVendorTotal + vendorAmount);
               groupReceivedPartIds.push(bi.partId);
               receivedCount += 1;
+            } else if (rejected) {
+              await createRejectionIssue(bi, rejected);
+              if (part && part.status === 'requested') {
+                if (rejected.requeue !== false) {
+                  part.status = 'pending';
+                  part.vendorId = null;
+                  part.vendorName = null;
+                  part.vendorMobile = null;
+                  part.requestedAt = null;
+                } else {
+                  part.deleteOne();
+                }
+              }
             } else {
               bi.status = 'returned_pending';
               if (part && part.status === 'requested') {
@@ -567,6 +713,7 @@ export const receivePartsBatch = async (id, { items = [] }, admin) => {
           for (const bi of group.batchItems) {
             const part = unit.pricing.refurbCosts.id(bi.partId);
             const checked = checkedMap.get(bi._id.toString());
+            const rejected = rejectMap.get(bi._id.toString());
             if (checked) {
               const qty = Number(bi.qty) || 1;
               const vendorCost = roundMoney(checked.vendorCost);
@@ -591,6 +738,19 @@ export const receivePartsBatch = async (id, { items = [] }, admin) => {
               groupVendorTotal = roundMoney(groupVendorTotal + vendorAmount);
               groupReceivedPartIds.push(bi.partId);
               receivedCount += 1;
+            } else if (rejected) {
+              await createRejectionIssue(bi, rejected);
+              if (part && part.status === 'requested') {
+                if (rejected.requeue !== false) {
+                  part.status = 'pending';
+                  part.vendorId = null;
+                  part.vendorName = null;
+                  part.vendorMobile = null;
+                  part.requestedAt = null;
+                } else {
+                  part.deleteOne();
+                }
+              }
             } else {
               bi.status = 'returned_pending';
               if (part && part.status === 'requested') {
@@ -651,14 +811,23 @@ export const receivePartsBatch = async (id, { items = [] }, admin) => {
     batch.updatedBy = admin._id;
     await batch.save({ session });
 
-    return { batch: batch.toObject(), receivedCount, returnedCount, addedToVendorBalance: totalVendorAdded };
+    return {
+      batch: batch.toObject(),
+      receivedCount,
+      returnedCount,
+      rejectedCount,
+      addedToVendorBalance: totalVendorAdded,
+      issues: createdIssues,
+    };
   });
 
   return {
     batch: serializeBatch(result.batch),
     receivedCount: result.receivedCount,
     returnedCount: result.returnedCount,
+    rejectedCount: result.rejectedCount,
     addedToVendorBalance: result.addedToVendorBalance,
+    issues: result.issues.map(serializePartIssue),
   };
 };
 

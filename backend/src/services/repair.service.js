@@ -109,7 +109,10 @@ const computeParts = (parts = [], existingParts = []) => {
       vendorName: source === 'vendor' && status !== 'pending' ? existing?.vendorName ?? null : null,
       vendorMobile: source === 'vendor' && status !== 'pending' ? existing?.vendorMobile ?? null : null,
       requestedAt: source === 'vendor' && status !== 'pending' ? existing?.requestedAt ?? null : null,
-      receivedAt: source === 'vendor' && status === 'received' ? existing?.receivedAt ?? null : null,
+      receivedAt:
+        source === 'vendor' && (status === 'received' || status === 'exchange_pending')
+          ? existing?.receivedAt ?? null
+          : null,
     };
   });
 };

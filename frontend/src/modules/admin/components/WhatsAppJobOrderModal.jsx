@@ -605,9 +605,17 @@ export const WhatsAppJobOrderModal = ({ jobId, onClose, onSaved }) => {
                           )
                           .slice(0, 8);
                         const isVendor = (p.source ?? 'vendor') === 'vendor';
-                        const isLocked = isClosedJob || p.status === 'requested' || p.status === 'received';
+                        const isLocked =
+                          isClosedJob ||
+                          p.status === 'requested' ||
+                          p.status === 'received' ||
+                          p.status === 'exchange_pending';
                         const awaitingVendor = isVendor && p.status !== 'received';
-                        const canDelete = !isClosedJob && p.status !== 'requested' && p.status !== 'received';
+                        const canDelete =
+                          !isClosedJob &&
+                          p.status !== 'requested' &&
+                          p.status !== 'received' &&
+                          p.status !== 'exchange_pending';
 
                         return (
                           <div key={p.id || `new-${idx}`} className="space-y-1">

@@ -42,6 +42,27 @@ const orderItemSchema = new mongoose.Schema(
     unitPrice: { type: Number, required: true, min: 0 },
     unitMrp: { type: Number, min: 0, default: null },
     lineTotal: { type: Number, required: true, min: 0 },
+    costAllocations: {
+      type: [
+        new mongoose.Schema(
+          {
+            vendorPurchaseId: { type: mongoose.Schema.Types.ObjectId, ref: 'VendorPurchase', default: null },
+            poCode: { type: String, trim: true, default: null },
+            vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+            itemId: { type: mongoose.Schema.Types.ObjectId, default: null },
+            imei: { type: String, default: null },
+            qty: { type: Number, required: true, min: 1 },
+            unitCost: { type: Number, required: true, min: 0 },
+            totalCost: { type: Number, required: true, min: 0 },
+            source: { type: String, enum: ['imei', 'fifo', 'product_cost', 'none'], default: 'none' },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    totalCost: { type: Number, min: 0, default: null },
+    grossProfit: { type: Number, default: null },
   },
   { _id: true }
 );
@@ -132,5 +153,6 @@ const orderSchema = new mongoose.Schema(
 
 orderSchema.index({ customerId: 1, createdAt: -1 });
 orderSchema.index({ status: 1, createdAt: -1 });
+orderSchema.index({ 'items.costAllocations.vendorPurchaseId': 1 }, { sparse: true });
 
 export const Order = mongoose.model('Order', orderSchema);

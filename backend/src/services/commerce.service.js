@@ -33,6 +33,7 @@ import {
   recordOrderStockMovement,
   syncProductTotalStock,
 } from './inventory.service.js';
+import { allocateCostForSale, restoreCostAllocations } from './vendorPurchase.service.js';
 import { notifyCustomer } from './push.service.js';
 import {
   createRazorpayOrder,
@@ -73,7 +74,7 @@ const PAYMENT_METHOD_TO_BILL = Object.freeze({
   online: 'UPI',
 });
 
-export const serializeOrder = (o) => ({
+export const serializeOrder = (o, { audience = 'admin' } = {}) => ({
   id: o._id.toString(),
   orderCode: formatOrderCode(o.orderNumber),
   orderNumber: o.orderNumber,
@@ -115,6 +116,23 @@ export const serializeOrder = (o) => ({
     unitPrice: item.unitPrice,
     unitMrp: item.unitMrp ?? null,
     lineTotal: item.lineTotal,
+    ...(audience === 'admin'
+      ? {
+          costAllocations: (item.costAllocations ?? []).map((a) => ({
+            vendorPurchaseId: a.vendorPurchaseId ? a.vendorPurchaseId.toString() : null,
+            poCode: a.poCode ?? null,
+            vendorId: a.vendorId ? a.vendorId.toString() : null,
+            itemId: a.itemId ? a.itemId.toString() : null,
+            imei: a.imei ?? null,
+            qty: a.qty ?? 0,
+            unitCost: a.unitCost ?? 0,
+            totalCost: a.totalCost ?? 0,
+            source: a.source ?? 'none',
+          })),
+          totalCost: item.totalCost ?? null,
+          grossProfit: item.grossProfit ?? null,
+        }
+      : {}),
   })),
   pricing: {
     subtotal: o.pricing?.subtotal ?? 0,
@@ -647,6 +665,9 @@ export const createOrder = async (customer, input) => {
         }
         onRollback(() => RefurbishedPhone.updateOne({ _id: item.refId }, { $set: { status: 'in_stock' } }));
       } else {
+        if (item.costAllocations?.length) {
+          await restoreCostAllocations({ costAllocations: item.costAllocations, ctx });
+        }
         const prod = await Product.findById(item.refId).session(session).lean();
         if (!prod || !prod.showInApp) {
           throw ApiError.conflict(`${item.name} is no longer available`);
@@ -826,6 +847,42 @@ export const createOrder = async (customer, input) => {
       });
     }
 
+    // Allocate vendor purchase batch costs (FIFO) for product lines — ex-GST proportional revenue
+    const orderSubtotal = Number(doc.pricing?.subtotal) || 0;
+    const orderBaseAmount = Number(doc.pricing?.baseAmount) || 0;
+    for (let i = 0; i < doc.items.length; i += 1) {
+      const item = doc.items[i];
+      if (item.itemType !== 'product') continue;
+      const itemNetExGst =
+        orderSubtotal > 0 ? roundMoney(orderBaseAmount * (item.lineTotal / orderSubtotal)) : 0;
+      const costResult = await allocateCostForSale({
+        productId: item.refId,
+        productName: item.name,
+        variant: item.variant ?? '',
+        color: item.color ?? '',
+        imei: null,
+        qty: item.qty,
+        netRevenueExGst: itemNetExGst,
+        refType: 'order',
+        refId: doc._id,
+        ctx,
+      });
+      await Order.updateOne(
+        { _id: doc._id },
+        {
+          $set: {
+            [`items.${i}.costAllocations`]: costResult.costAllocations,
+            [`items.${i}.totalCost`]: costResult.totalCost,
+            [`items.${i}.grossProfit`]: costResult.grossProfit,
+          },
+        },
+        { session }
+      );
+      doc.items[i].costAllocations = costResult.costAllocations;
+      doc.items[i].totalCost = costResult.totalCost;
+      doc.items[i].grossProfit = costResult.grossProfit;
+    }
+
     if (totals.couponData) {
       const redeemed = await markCouponRedeemed(
         { coupon: totals.couponData, purchaseId: doc._id, admin: { _id: null } },
@@ -868,7 +925,7 @@ export const createOrder = async (customer, input) => {
     data: { type: 'order', orderId: createdOrder._id.toString(), status: 'placed' },
   });
 
-  return serializeOrder(createdOrder);
+  return serializeOrder(createdOrder, { audience: 'customer' });
 };
 
 // ---- Razorpay Online Payments -------------------------------------------
@@ -1012,7 +1069,7 @@ export const verifyOrderPayment = async (
   const isPickup = order.fulfillment === 'pickup';
   const alreadyPaid = isPickup ? order.payment.advanceStatus === 'paid' : order.payment.status === 'paid';
   if (alreadyPaid && order.payment.gatewayPaymentId === razorpayPaymentId) {
-    return serializeOrder(order.toObject());
+    return serializeOrder(order.toObject(), { audience: 'customer' });
   }
 
   if (order.status === 'cancelled') throw ApiError.conflict('Cannot verify payment for a cancelled order');
@@ -1036,7 +1093,7 @@ export const verifyOrderPayment = async (
     razorpayOrderId,
     razorpayPaymentId,
   });
-  return serializeOrder(updated.toObject());
+  return serializeOrder(updated.toObject(), { audience: 'customer' });
 };
 
 export const recordOrderPaymentFailure = async (customer, orderId, { razorpayOrderId, reason } = {}) => {
@@ -1046,7 +1103,7 @@ export const recordOrderPaymentFailure = async (customer, orderId, { razorpayOrd
   const isPickup = order.fulfillment === 'pickup';
   const alreadyPaid = isPickup ? order.payment.advanceStatus === 'paid' : order.payment.status === 'paid';
   if (alreadyPaid || order.status === 'cancelled') {
-    return serializeOrder(order.toObject());
+    return serializeOrder(order.toObject(), { audience: 'customer' });
   }
   if (razorpayOrderId && order.payment.gatewayOrderId && order.payment.gatewayOrderId !== razorpayOrderId) {
     throw ApiError.unprocessable('Razorpay order ID does not match this order');
@@ -1064,7 +1121,7 @@ export const recordOrderPaymentFailure = async (customer, orderId, { razorpayOrd
     byName: 'Razorpay',
   });
   await order.save();
-  return serializeOrder(order.toObject());
+  return serializeOrder(order.toObject(), { audience: 'customer' });
 };
 
 export const handleRazorpayWebhook = async (rawBody, signature) => {
@@ -1199,6 +1256,9 @@ const cancelOrderInternal = async ({ orderId, reason, actorRole, actorName, admi
         );
         onRollback(() => RefurbishedPhone.updateOne({ _id: item.refId, status: 'in_stock' }, { $set: { status: 'reserved' } }));
       } else {
+        if (item.costAllocations?.length) {
+          await restoreCostAllocations({ costAllocations: item.costAllocations, ctx });
+        }
         const prod = await Product.findById(item.refId).session(session).lean();
         if (prod && prod.trackStock !== false) {
           const vpIdx = findMatchingVariantIndex(prod, item.variant, item.color);
@@ -1291,7 +1351,7 @@ const cancelOrderInternal = async ({ orderId, reason, actorRole, actorName, admi
       data: { type: 'order', orderId: result._id.toString(), status: 'cancelled' },
     });
   }
-  return serializeOrder(result);
+  return serializeOrder(result, { audience: actorRole === 'admin' ? 'admin' : 'customer' });
 };
 
 // ---- Customer Orders ----------------------------------------------------
@@ -1302,13 +1362,13 @@ export const listCustomerOrders = async (customerId, { page = 1, limit = 20 } = 
     Order.find({ customerId }).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
     Order.countDocuments({ customerId }),
   ]);
-  return paginated(rows.map(serializeOrder), { page, limit }, total);
+  return paginated(rows.map((r) => serializeOrder(r, { audience: 'customer' })), { page, limit }, total);
 };
 
 export const getCustomerOrder = async (customerId, id) => {
   const order = await Order.findOne({ _id: id, customerId }).lean();
   if (!order) throw ApiError.notFound('Order not found');
-  return serializeOrder(order);
+  return serializeOrder(order, { audience: 'customer' });
 };
 
 export const cancelCustomerOrder = async (customer, id, { reason }) =>
@@ -1348,7 +1408,7 @@ export const listAdminOrders = async ({ page = 1, limit = 20, status = 'all', fu
   byStatus.all = counts.reduce((sum, c) => sum + c.count, 0);
 
   return {
-    ...paginated(rows.map(serializeOrder), { page, limit }, total),
+    ...paginated(rows.map((r) => serializeOrder(r, { audience: 'admin' })), { page, limit }, total),
     counts: byStatus,
   };
 };

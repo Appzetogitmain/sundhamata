@@ -43,11 +43,17 @@ import {
   updateInventorySettingsSchema,
 } from '../validators/inventory.validators.js';
 import {
+  batchItemParamsSchema,
   cancelPartsBatchSchema,
+  convertExchangeToReturnSchema,
+  createPartExchangeSchema,
+  createPartReturnSchema,
   createPartsBatchSchema,
+  listPartIssuesQuerySchema,
   listPartsBatchesQuerySchema,
   pendingPartsQuerySchema,
   receivePartsBatchSchema,
+  resolveExchangeSchema,
 } from '../validators/partsBatch.validators.js';
 import { createOfferSchema, updateOfferSchema } from '../validators/offer.validators.js';
 import { updateSettingsSchema } from '../validators/settings.validators.js';
@@ -76,6 +82,12 @@ import {
   recordVendorPaymentSchema,
   updateVendorSchema,
 } from '../validators/vendor.validators.js';
+import {
+  cancelVendorPurchaseSchema,
+  createVendorPurchaseSchema,
+  listVendorPurchasesQuerySchema,
+  receiveVendorPurchaseSchema,
+} from '../validators/vendorPurchase.validators.js';
 import { REFURBISHED_IMAGE_SLOTS } from '../models/RefurbishedPhone.js';
 import { REPAIR_IMAGE_SLOTS } from '../models/RepairJob.js';
 import { PRODUCT_IMAGE_SLOTS } from '../models/Product.js';
@@ -260,6 +272,34 @@ export const createAdminRouter = () => {
     validate({ params: idParamsSchema, body: cancelPartsBatchSchema }),
     admin.cancelPartsBatch
   );
+  router.post(
+    '/parts-batches/:id/items/:itemId/return',
+    can(P.PURCHASES_WRITE),
+    validate({ params: batchItemParamsSchema, body: createPartReturnSchema }),
+    admin.createBatchItemReturn
+  );
+  router.post(
+    '/parts-batches/:id/items/:itemId/exchange',
+    can(P.PURCHASES_WRITE),
+    validate({ params: batchItemParamsSchema, body: createPartExchangeSchema }),
+    admin.createBatchItemExchange
+  );
+
+  // Spare Part Returns & Exchanges (damage proof photos + payable adjustments)
+  router.post('/part-issues/proof', can(P.PURCHASES_WRITE), rawImageUpload, admin.uploadPartIssueProof);
+  router.get('/part-issues', can(P.PURCHASES_READ), validate({ query: listPartIssuesQuerySchema }), admin.listPartIssues);
+  router.post(
+    '/part-issues/:id/resolve',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: resolveExchangeSchema }),
+    admin.resolvePartExchange
+  );
+  router.post(
+    '/part-issues/:id/convert-to-return',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: convertExchangeToReturnSchema }),
+    admin.convertPartExchangeToReturn
+  );
 
   // Stock & Inventory (single-vendor stock management + audit ledger)
   router.get('/inventory/summary', can(P.PURCHASES_READ), admin.getInventorySummary);
@@ -276,6 +316,37 @@ export const createAdminRouter = () => {
     can(P.PURCHASES_WRITE),
     validate({ params: idParamsSchema, body: updateInventorySettingsSchema }),
     admin.updateInventorySettings
+  );
+
+  // Vendor Purchases (PO-001, partial/full receive, IMEI + FIFO cost tracking)
+  router.get('/vendor-purchases/summary', can(P.PURCHASES_READ), admin.getVendorPurchaseSummary);
+  router.get('/vendor-purchases', can(P.PURCHASES_READ), validate({ query: listVendorPurchasesQuerySchema }), admin.listVendorPurchases);
+  router.post('/vendor-purchases', can(P.PURCHASES_WRITE), validate({ body: createVendorPurchaseSchema }), admin.createVendorPurchase);
+  router.get('/vendor-purchases/:id', can(P.PURCHASES_READ), validate({ params: idParamsSchema }), admin.getVendorPurchase);
+  router.post(
+    '/vendor-purchases/:id/receive',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: receiveVendorPurchaseSchema }),
+    admin.receiveVendorPurchase
+  );
+  router.post(
+    '/vendor-purchases/:id/cancel',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema, body: cancelVendorPurchaseSchema }),
+    admin.cancelVendorPurchase
+  );
+  router.post(
+    '/vendor-purchases/:id/bill-image',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema }),
+    rawImageUpload,
+    admin.uploadVendorPurchaseBill
+  );
+  router.delete(
+    '/vendor-purchases/:id/bill-image',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema }),
+    admin.deleteVendorPurchaseBill
   );
 
   // Online store orders (e-commerce)

@@ -245,6 +245,19 @@ export const serializePurchase = (p, { audience = 'admin' } = {}) => {
         }
       : null,
     loyalty: { ...base.loyalty, pointsPerHundredRupees: p.loyalty?.pointsPerHundredRupees ?? null },
+    costAllocations: (p.costAllocations ?? []).map((a) => ({
+      vendorPurchaseId: a.vendorPurchaseId ? idOf(a.vendorPurchaseId) : null,
+      poCode: a.poCode ?? null,
+      vendorId: a.vendorId ? idOf(a.vendorId) : null,
+      itemId: a.itemId ? idOf(a.itemId) : null,
+      imei: a.imei ?? null,
+      qty: a.qty ?? 0,
+      unitCost: a.unitCost ?? 0,
+      totalCost: a.totalCost ?? 0,
+      source: a.source ?? 'none',
+    })),
+    totalCost: p.totalCost ?? null,
+    grossProfit: p.grossProfit ?? null,
     createdBy: isPopulated(p.createdBy) ? { id: idOf(p.createdBy), name: p.createdBy.name } : idOf(p.createdBy),
   };
 };

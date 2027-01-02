@@ -10,7 +10,9 @@ import { LEGAL_KEYS } from '../models/LegalDocument.js';
 import { sendProductImage } from '../services/productImage.service.js';
 import { sendRefurbishedImage } from '../services/refurbishedImage.service.js';
 import { sendRepairImage } from '../services/repairImage.service.js';
+import { sendPartIssueProof } from '../services/partIssueProof.service.js';
 import { sendVendorPaymentProof } from '../services/vendorPaymentProof.service.js';
+import { sendVendorPurchaseBill } from '../services/vendorPurchaseBill.service.js';
 import { sendTicketAttachment } from '../services/ticketAttachment.service.js';
 import { sendCatalogImage } from '../services/catalogImage.service.js';
 import { listPublicVariants } from '../services/variant.service.js';
@@ -100,6 +102,11 @@ export const createApiRouter = (limiters) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Image not found');
     return sendRepairImage(res, req.params.key);
   });
+  // spare-part damage/mismatch proof photos by unguessable key
+  router.get('/part-issue-proofs/:key', (req, res) => {
+    if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Proof image not found');
+    return sendPartIssueProof(res, req.params.key);
+  });
   // customer photos by unguessable key (see services/customerPhoto.service.js)
   router.get('/customer-photos/:key', (req, res) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Photo not found');
@@ -114,6 +121,11 @@ export const createApiRouter = (limiters) => {
   router.get('/vendor-payment-proofs/:key', (req, res) => {
     if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Image not found');
     return sendVendorPaymentProof(res, req.params.key);
+  });
+  // vendor purchase bill images by unguessable key (see services/vendorPurchaseBill.service.js)
+  router.get('/vendor-purchase-bills/:key', (req, res) => {
+    if (!/^[a-f0-9]{32}$/.test(req.params.key)) throw ApiError.notFound('Bill image not found');
+    return sendVendorPurchaseBill(res, req.params.key);
   });
   // helpdesk ticket attachments by unguessable key (see services/ticketAttachment.service.js)
   router.get('/ticket-attachments/:key', (req, res) => {

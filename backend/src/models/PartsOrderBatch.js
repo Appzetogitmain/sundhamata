@@ -2,7 +2,13 @@ import mongoose from 'mongoose';
 
 export const PARTS_BATCH_SEQUENCE = 'partsOrderBatchNumber';
 export const PARTS_BATCH_STATUSES = Object.freeze(['requested', 'partial', 'received', 'cancelled']);
-export const PARTS_BATCH_ITEM_STATUSES = Object.freeze(['requested', 'received', 'returned_pending']);
+export const PARTS_BATCH_ITEM_STATUSES = Object.freeze([
+  'requested',
+  'received',
+  'returned_pending',
+  'rejected',
+  'returned',
+]);
 export const PARTS_BATCH_SOURCE_TYPES = Object.freeze(['repair', 'refurbished']);
 
 /** 1 → "WPO-001", 1234 → "WPO-1234" */
@@ -28,6 +34,11 @@ const batchItemSchema = new mongoose.Schema(
     vendorCost: { type: Number, min: 0, default: 0 },
     vendorAmount: { type: Number, min: 0, default: 0 },
     customerPrice: { type: Number, min: 0, default: 0 },
+    returnedQty: { type: Number, min: 0, default: 0 },
+    exchangedQty: { type: Number, min: 0, default: 0 },
+    rejectedReason: { type: String, trim: true, maxlength: 40, default: null },
+    adjustmentAmount: { type: Number, default: 0 },
+    lastIssueId: { type: mongoose.Schema.Types.ObjectId, ref: 'PartIssue', default: null },
     receivedAt: { type: Date, default: null },
   },
   { _id: true }

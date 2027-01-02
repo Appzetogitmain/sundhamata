@@ -36,7 +36,7 @@ export const parseRefurbishedCode = (text) => {
 };
 
 export const PART_SOURCES = Object.freeze(['self', 'vendor']);
-export const PART_STATUSES = Object.freeze(['pending', 'requested', 'received', 'self']);
+export const PART_STATUSES = Object.freeze(['pending', 'requested', 'received', 'exchange_pending', 'self']);
 
 const refurbCostSchema = new mongoose.Schema(
   {

@@ -29,6 +29,10 @@ import * as categoryService from '../services/category.service.js';
 import * as commerceService from '../services/commerce.service.js';
 import * as inventoryService from '../services/inventory.service.js';
 import * as partsBatchService from '../services/partsBatch.service.js';
+import * as partIssueService from '../services/partIssue.service.js';
+import * as partIssueProofService from '../services/partIssueProof.service.js';
+import * as vendorPurchaseService from '../services/vendorPurchase.service.js';
+import * as vendorPurchaseBillService from '../services/vendorPurchaseBill.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { sendCreated, sendSuccess } from '../utils/apiResponse.js';
 import { serializeProduct, serializeSettings, serializeTicket } from '../utils/serializers.js';
@@ -799,4 +803,121 @@ export const receivePartsBatch = async (req, res) => {
 export const cancelPartsBatch = async (req, res) => {
   const batch = await partsBatchService.cancelPartsBatch(req.valid.params.id, req.valid.body, req.admin);
   sendSuccess(res, { data: { batch }, message: `Batch ${batch.batchCode} cancelled and parts returned to pending` });
+};
+
+// ---- Part Returns, Exchanges & Damage Proof Photos ---------------------
+
+export const uploadPartIssueProof = async (req, res) => {
+  const proof = await partIssueProofService.uploadPartIssueProof(req.body, req.admin);
+  sendCreated(res, { data: { proof }, message: 'Proof photo uploaded' });
+};
+
+export const createBatchItemReturn = async (req, res) => {
+  const data = await partIssueService.createBatchItemReturn(
+    req.valid.params.id,
+    req.valid.params.itemId,
+    req.valid.body,
+    req.admin
+  );
+  sendCreated(res, { data, message: `Return ${data.issue.issueCode} recorded` });
+};
+
+export const createBatchItemExchange = async (req, res) => {
+  const data = await partIssueService.createBatchItemExchange(
+    req.valid.params.id,
+    req.valid.params.itemId,
+    req.valid.body,
+    req.admin
+  );
+  sendCreated(res, { data, message: `Exchange ${data.issue.issueCode} started` });
+};
+
+export const listPartIssues = async (req, res) => {
+  sendSuccess(res, { data: await partIssueService.listPartIssues(req.valid.query) });
+};
+
+export const resolvePartExchange = async (req, res) => {
+  const data = await partIssueService.resolveExchange(req.valid.params.id, req.valid.body, req.admin);
+  sendSuccess(res, { data, message: `Exchange ${data.issue.issueCode} resolved` });
+};
+
+export const convertPartExchangeToReturn = async (req, res) => {
+  const data = await partIssueService.convertExchangeToReturn(
+    req.valid.params.id,
+    req.valid.body,
+    req.admin
+  );
+  sendSuccess(res, { data, message: `Exchange converted to return ${data.issue.issueCode}` });
+};
+
+// ---- Vendor Purchases (PO-001, Stock-In, IMEI/FIFO Profit Tracking) ----
+
+export const getVendorPurchaseSummary = async (_req, res) => {
+  sendSuccess(res, { data: await vendorPurchaseService.getVendorPurchaseSummary() });
+};
+
+export const listVendorPurchases = async (req, res) => {
+  sendSuccess(res, { data: await vendorPurchaseService.listVendorPurchases(req.valid.query) });
+};
+
+export const createVendorPurchase = async (req, res) => {
+  const data = await vendorPurchaseService.createVendorPurchase(req.valid.body, req.admin);
+  sendCreated(res, {
+    data,
+    message:
+      data.purchaseOrder.status === 'received'
+        ? `Purchase ${data.purchaseOrder.poCode} created & stock received`
+        : `Purchase order ${data.purchaseOrder.poCode} created`,
+  });
+};
+
+export const getVendorPurchase = async (req, res) => {
+  sendSuccess(res, { data: await vendorPurchaseService.getVendorPurchase(req.valid.params.id) });
+};
+
+export const receiveVendorPurchase = async (req, res) => {
+  const data = await vendorPurchaseService.receiveVendorPurchase(
+    req.valid.params.id,
+    req.valid.body,
+    req.admin
+  );
+  sendSuccess(res, {
+    data,
+    message: `Stock received for ${data.purchaseOrder.poCode} (Payable +₹${data.receiptTotal.toLocaleString('en-IN')})`,
+  });
+};
+
+export const cancelVendorPurchase = async (req, res) => {
+  const purchaseOrder = await vendorPurchaseService.cancelVendorPurchase(
+    req.valid.params.id,
+    req.valid.body,
+    req.admin
+  );
+  sendSuccess(res, {
+    data: { purchaseOrder },
+    message: `Purchase order ${purchaseOrder.poCode} cancelled`,
+  });
+};
+
+export const uploadVendorPurchaseBill = async (req, res) => {
+  const po = await vendorPurchaseBillService.attachVendorPurchaseBill(
+    req.valid.params.id,
+    req.body,
+    req.admin
+  );
+  sendSuccess(res, {
+    data: { purchaseOrder: vendorPurchaseService.serializeVendorPurchase(po) },
+    message: 'Bill image uploaded',
+  });
+};
+
+export const deleteVendorPurchaseBill = async (req, res) => {
+  const po = await vendorPurchaseBillService.removeVendorPurchaseBill(
+    req.valid.params.id,
+    req.admin
+  );
+  sendSuccess(res, {
+    data: { purchaseOrder: vendorPurchaseService.serializeVendorPurchase(po) },
+    message: 'Bill image removed',
+  });
 };

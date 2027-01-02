@@ -1,5 +1,5 @@
 import { logger } from './logger.js';
-import { Counter, Inquiry, Purchase, RepairJob, nextSequence } from '../models/index.js';
+import { Counter, Inquiry, PartsOrderBatch, Purchase, RepairJob, nextSequence } from '../models/index.js';
 import { LEAD_SEQUENCE } from '../models/Inquiry.js';
 import { REPAIR_QUEUE_SEQUENCE } from '../models/RepairJob.js';
 import { formatQueueNumber } from '../services/repair.service.js';
@@ -34,6 +34,9 @@ export const runMigrations = async () => {
   // advance the global counter before enforcing the unique index.
   await backfillUniqueRepairQueueNumbers();
   await RepairJob.createIndexes();
+
+  // Mark fully returned WhatsApp batch items as "returned" instead of stale "received".
+  await backfillReturnedBatchItems();
 };
 
 export const backfillLeadNumbers = async () => {
@@ -92,5 +95,26 @@ export const backfillUniqueRepairQueueNumbers = async () => {
 
   if (toReassign.length) {
     logger.info({ count: toReassign.length }, 'Migration: assigned unique global queue numbers to repair jobs');
+  }
+};
+
+export const backfillReturnedBatchItems = async () => {
+  const batches = await PartsOrderBatch.find({
+    items: { $elemMatch: { status: 'received', returnedQty: { $gt: 0 } } },
+  });
+  let updatedCount = 0;
+  for (const batch of batches) {
+    let changed = false;
+    for (const item of batch.items) {
+      if (item.status === 'received' && (Number(item.returnedQty) || 0) >= (Number(item.qty) || 1)) {
+        item.status = 'returned';
+        changed = true;
+        updatedCount += 1;
+      }
+    }
+    if (changed) await batch.save();
+  }
+  if (updatedCount) {
+    logger.info({ count: updatedCount }, 'Migration: marked fully returned batch items as returned');
   }
 };

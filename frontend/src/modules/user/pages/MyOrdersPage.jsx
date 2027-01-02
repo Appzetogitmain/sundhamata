@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowLeft,
   CalendarDays,
+  Check,
   CheckCircle2,
   CreditCard,
   FileText,
@@ -12,6 +13,7 @@ import {
   Package,
   Store,
   Truck,
+  X,
   XCircle,
 } from 'lucide-react';
 import { shopService } from '../../../services/shopService';
@@ -40,6 +42,180 @@ const PAYMENT_STATUS_META = {
   paid: { label: 'Paid', className: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
   failed: { label: 'Payment Failed', className: 'bg-rose-50 text-rose-700 border-rose-200' },
   refunded: { label: 'Refunded', className: 'bg-stone-100 text-stone-700 border-stone-200' },
+};
+
+const DELIVERY_STEPS = [
+  { key: 'placed', label: 'Order Placed', desc: 'Your order has been received.' },
+  { key: 'confirmed', label: 'Confirmed', desc: 'Store has confirmed your order.' },
+  { key: 'packed', label: 'Packed', desc: 'Your item has been packed.' },
+  { key: 'shipped', label: 'Out for Delivery', desc: 'Your order is on the way to you.' },
+  { key: 'delivered', label: 'Delivered', desc: 'Order delivered to your address.' },
+];
+
+const PICKUP_STEPS = [
+  { key: 'placed', label: 'Order Placed', desc: 'Your pickup booking has been received.' },
+  { key: 'confirmed', label: 'Confirmed', desc: 'Store has confirmed your booking.' },
+  { key: 'packed', label: 'Packed', desc: 'Item is packed and reserved for you.' },
+  { key: 'ready_for_pickup', label: 'Ready for Pickup', desc: 'Visit Sundhamata Mobile to collect.' },
+  { key: 'delivered', label: 'Picked Up', desc: 'Order collected from the store.' },
+];
+
+const formatStepTime = (dateInput) => {
+  if (!dateInput) return '';
+  const date = new Date(dateInput);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(date);
+};
+
+const OrderTrackingTimeline = ({ order }) => {
+  const isPickup = order.fulfillment === 'pickup';
+  const baseSteps = isPickup ? PICKUP_STEPS : DELIVERY_STEPS;
+  const history = Array.isArray(order.statusHistory) ? order.statusHistory : [];
+
+  // Map latest history entry per status key so real timestamps/notes show on each step
+  const historyByStatus = {};
+  for (const h of history) {
+    if (h?.status) historyByStatus[h.status] = h;
+  }
+
+  let steps;
+  if (order.status === 'cancelled') {
+    const reached = baseSteps
+      .filter((s) => s.key === 'placed' || Boolean(historyByStatus[s.key]))
+      .map((s) => ({
+        ...s,
+        state: 'done',
+        entry: historyByStatus[s.key] ?? null,
+        at:
+          historyByStatus[s.key]?.at ??
+          (s.key === 'placed' ? order.createdAt : null),
+      }));
+    steps = [
+      ...reached,
+      {
+        key: 'cancelled',
+        label: 'Order Cancelled',
+        desc: order.cancelReason || 'This order was cancelled.',
+        state: 'cancelled',
+        entry: historyByStatus.cancelled ?? null,
+        at: historyByStatus.cancelled?.at ?? order.cancelledAt ?? null,
+      },
+    ];
+  } else {
+    const currentIdx = baseSteps.findIndex((s) => s.key === order.status);
+    steps = baseSteps.map((s, idx) => {
+      const entry = historyByStatus[s.key] ?? null;
+      const isDone = currentIdx >= 0 && idx < currentIdx;
+      const isCurrent = idx === currentIdx;
+      const state = isDone
+        ? 'done'
+        : isCurrent
+          ? s.key === 'delivered'
+            ? 'done'
+            : 'current'
+          : 'upcoming';
+      const fallbackAt =
+        s.key === 'placed'
+          ? order.createdAt
+          : s.key === 'delivered'
+            ? order.deliveredAt
+            : null;
+      return {
+        ...s,
+        state,
+        entry,
+        at: isDone || isCurrent ? entry?.at ?? fallbackAt : null,
+      };
+    });
+  }
+
+  return (
+    <div className="pt-3 mt-2 border-t border-stone-100">
+      <div className="flex flex-col">
+        {steps.map((step, idx) => {
+          const isLast = idx === steps.length - 1;
+          const nextStep = !isLast ? steps[idx + 1] : null;
+          const lineClass =
+            nextStep?.state === 'cancelled'
+              ? 'bg-rose-300'
+              : step.state === 'done' && (nextStep?.state === 'done' || nextStep?.state === 'current')
+                ? 'bg-emerald-500'
+                : 'bg-stone-200';
+          const isReached = step.state !== 'upcoming';
+          const noteText =
+            step.state === 'cancelled'
+              ? order.cancelReason || step.entry?.note || step.desc
+              : step.entry?.note &&
+                  step.entry.note.toLowerCase() !== 'home delivery order placed'
+                ? step.entry.note
+                : step.desc;
+
+          return (
+            <div key={step.key} className="flex items-stretch gap-3">
+              {/* Vertical rail + node */}
+              <div className="flex flex-col items-center w-5 shrink-0">
+                <div
+                  className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                    step.state === 'done'
+                      ? 'bg-emerald-600 text-white'
+                      : step.state === 'current'
+                        ? 'bg-emerald-600 text-white ring-4 ring-emerald-100'
+                        : step.state === 'cancelled'
+                          ? 'bg-rose-500 text-white ring-4 ring-rose-100'
+                          : 'bg-white border-2 border-stone-300'
+                  }`}
+                >
+                  {step.state === 'done' && <Check className="w-3 h-3 stroke-[3]" />}
+                  {step.state === 'current' && <span className="w-2 h-2 rounded-full bg-white" />}
+                  {step.state === 'cancelled' && <X className="w-3 h-3 stroke-[3]" />}
+                </div>
+                {!isLast && <div className={`w-0.5 flex-1 min-h-[24px] my-0.5 ${lineClass}`} />}
+              </div>
+
+              {/* Step details */}
+              <div className={`${isLast ? 'pb-0.5' : 'pb-4'} flex-1 min-w-0`}>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                  <span
+                    className={`text-[12.5px] leading-snug ${
+                      step.state === 'cancelled'
+                        ? 'font-bold text-rose-700'
+                        : step.state === 'current'
+                          ? 'font-bold text-emerald-700'
+                          : isReached
+                            ? 'font-semibold text-stone-900'
+                            : 'font-medium text-stone-400'
+                    }`}
+                  >
+                    {step.label}
+                  </span>
+                  {step.at && (
+                    <span className="text-[10.5px] text-stone-500 tabular-nums">
+                      {formatStepTime(step.at)}
+                    </span>
+                  )}
+                </div>
+                {isReached && noteText && (
+                  <p
+                    className={`text-[11px] mt-0.5 leading-snug ${
+                      step.state === 'cancelled' ? 'text-rose-600' : 'text-stone-500'
+                    }`}
+                  >
+                    {noteText}
+                  </p>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
 };
 
 export const MyOrdersPage = () => {
@@ -254,6 +430,7 @@ export const MyOrderDetailPage = () => {
             </span>
           </div>
           <p className="text-stone-500">Placed on {formatDate(order.createdAt)}</p>
+          <OrderTrackingTimeline order={order} />
           {order.billing?.purchaseId && (
             <Link
               to={`/purchases/${order.billing.purchaseId}`}

@@ -27,7 +27,7 @@ const stockMovementSchema = new mongoose.Schema(
     newQty: { type: Number, required: true, min: 0 },
     unitCost: { type: Number, min: 0, default: null },
     reason: { type: String, trim: true, maxlength: 300, default: null },
-    referenceType: { type: String, enum: ['purchase', 'order', 'manual', null], default: null },
+    referenceType: { type: String, enum: ['purchase', 'order', 'vendor_purchase', 'manual', null], default: null },
     referenceId: { type: mongoose.Schema.Types.ObjectId, default: null },
     invoiceNumber: { type: String, trim: true, maxlength: 50, default: null },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },

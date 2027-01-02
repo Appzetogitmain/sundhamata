@@ -1,4 +1,4 @@
-import { PartsOrderBatch, RefurbishedPhone, RepairJob, Vendor, nextSequence } from '../models/index.js';
+import { PartIssue, PartsOrderBatch, RefurbishedPhone, RepairJob, Vendor, nextSequence } from '../models/index.js';
 import { formatPartsBatchCode } from '../models/PartsOrderBatch.js';
 import { formatRefurbishedCode } from '../models/RefurbishedPhone.js';
 import { formatRepairCode } from '../models/RepairJob.js';
@@ -350,6 +350,20 @@ export const getVendorImports = async (
   let notReceivedPartsCount = 0;
   let waitingPartsCount = 0;
 
+  const issues = await PartIssue.find(
+    { vendorId: vendor._id },
+    { batchId: 1, sourceType: 1, sourceId: 1, partId: 1, qty: 1, orderedQty: 1, type: 1, status: 1 }
+  ).lean();
+  const issueByKey = new Map();
+  for (const iss of issues) {
+    const k = `${iss.batchId?.toString() || ''}:${iss.sourceType}:${iss.sourceId.toString()}:${iss.partId.toString()}`;
+    const prev = issueByKey.get(k) ?? { returnedQty: 0, openExchangeQty: 0, rejected: false };
+    if (iss.type === 'rejection') prev.rejected = true;
+    else if (iss.type === 'return') prev.returnedQty += Number(iss.qty) || 0;
+    else if (iss.type === 'exchange' && iss.status === 'open') prev.openExchangeQty += Number(iss.qty) || 0;
+    issueByKey.set(k, prev);
+  }
+
   for (const job of repairJobs) {
     const partsById = new Map((job.parts ?? []).map((p) => [p._id?.toString(), p]));
     const refCode = formatRepairCode(job.jobNumber);
@@ -367,10 +381,16 @@ export const getVendorImports = async (
         const pid = rp.partId?.toString();
         const isReceived = receivedSet.has(pid);
         const live = partsById.get(pid);
+        const qty = Number(rp.qty) || 1;
+        const issueKey = `${batchId || ''}:repair:${job._id.toString()}:${pid}`;
+        const issInfo = issueByKey.get(issueKey);
         const matchesThisVendor = isReceived && live?.vendorId?.toString() === vendorIdStr;
-        const pStatus = isReceived ? 'received' : reqStatus === 'requested' ? 'requested' : 'not_received';
+        let pStatus = isReceived ? 'received' : reqStatus === 'requested' ? 'requested' : 'not_received';
+        if (issInfo?.rejected) pStatus = 'rejected';
+        else if (issInfo && issInfo.returnedQty >= qty) pStatus = 'returned';
+        else if (issInfo?.openExchangeQty > 0) pStatus = 'exchange_pending';
         if (pStatus === 'received') receivedPartsCount += 1;
-        else if (pStatus === 'not_received') notReceivedPartsCount += 1;
+        else if (pStatus === 'not_received' || pStatus === 'rejected' || pStatus === 'returned') notReceivedPartsCount += 1;
         else waitingPartsCount += 1;
 
         return {
@@ -424,10 +444,15 @@ export const getVendorImports = async (
         const isReceived = receivedSet.has(pid);
         const live = partsById.get(pid);
         const qty = Number(rp.qty) || 1;
+        const issueKey = `${batchId || ''}:refurbished:${unit._id.toString()}:${pid}`;
+        const issInfo = issueByKey.get(issueKey);
         const matchesThisVendor = isReceived && live?.vendorId?.toString() === vendorIdStr;
-        const pStatus = isReceived ? 'received' : reqStatus === 'requested' ? 'requested' : 'not_received';
+        let pStatus = isReceived ? 'received' : reqStatus === 'requested' ? 'requested' : 'not_received';
+        if (issInfo?.rejected) pStatus = 'rejected';
+        else if (issInfo && issInfo.returnedQty >= qty) pStatus = 'returned';
+        else if (issInfo?.openExchangeQty > 0) pStatus = 'exchange_pending';
         if (pStatus === 'received') receivedPartsCount += 1;
-        else if (pStatus === 'not_received') notReceivedPartsCount += 1;
+        else if (pStatus === 'not_received' || pStatus === 'rejected' || pStatus === 'returned') notReceivedPartsCount += 1;
         else waitingPartsCount += 1;
 
         return {

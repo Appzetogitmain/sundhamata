@@ -32,6 +32,13 @@ export const PartStatusBadge = ({ source, status, vendorName }) => {
       </span>
     );
   }
+  if (status === 'exchange_pending') {
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-semibold bg-orange-50 text-orange-800 border-orange-200">
+        Exchange Pending{vendorName ? ` · ${vendorName}` : ''}
+      </span>
+    );
+  }
   return null;
 };
 

@@ -15,6 +15,8 @@ import { SettingsPage } from '../pages/SettingsPage';
 import { ProductsPage } from '../pages/ProductsPage';
 import { ProductFormPage } from '../pages/ProductFormPage';
 import { InventoryPage } from '../pages/InventoryPage';
+import { PurchaseOrdersPage } from '../pages/PurchaseOrdersPage';
+import { PurchaseOrderDetailPage } from '../pages/PurchaseOrderDetailPage';
 import { CategoriesPage } from '../pages/CategoriesPage';
 import { OrdersPage } from '../pages/OrdersPage';
 import { OrderDetailPage } from '../pages/OrderDetailPage';
@@ -98,6 +100,14 @@ export const adminRoutes = [
       {
         path: 'inventory',
         element: <InventoryPage />,
+      },
+      {
+        path: 'purchase-orders',
+        element: <PurchaseOrdersPage />,
+      },
+      {
+        path: 'purchase-orders/:id',
+        element: <PurchaseOrderDetailPage />,
       },
       {
         path: 'categories',
@@ -190,7 +200,7 @@ export const adminRoutes = [
         path: 'helpdesk/:id',
         element: <TicketDetailPage />,
       },
-      ...EXTRA_ADMIN_MODULES.filter((mod) => mod.path !== 'services' && mod.path !== 'refurbished' && mod.path !== 'inventory' && mod.path !== 'vendors' && mod.path !== 'helpdesk').map((mod) => ({
+      ...EXTRA_ADMIN_MODULES.filter((mod) => mod.path !== 'services' && mod.path !== 'refurbished' && mod.path !== 'inventory' && mod.path !== 'purchase-orders' && mod.path !== 'vendors' && mod.path !== 'helpdesk').map((mod) => ({
         path: mod.path,
         element: <ModuleWorkspacePage module={mod} />,
       })),

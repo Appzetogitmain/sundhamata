@@ -31,7 +31,7 @@ export const parseRepairCode = (text) => {
 };
 
 export const PART_SOURCES = Object.freeze(['self', 'vendor']);
-export const PART_STATUSES = Object.freeze(['pending', 'requested', 'received', 'self']);
+export const PART_STATUSES = Object.freeze(['pending', 'requested', 'received', 'exchange_pending', 'self']);
 export const REPAIR_SUBMITTED_BY = Object.freeze(['customer', 'third_party']);
 export const REPAIR_TYPES = Object.freeze(['repair', 'inspection', 'warranty']);
 export const DATA_BACKUP_STATUSES = Object.freeze(['done', 'not_done', 'na']);

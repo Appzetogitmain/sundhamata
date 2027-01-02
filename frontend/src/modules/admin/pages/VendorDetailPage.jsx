@@ -631,13 +631,20 @@ export const VendorDetailPage = () => {
                 : 'bg-emerald-50/50 border-emerald-200/90'
             }`}>
               <div>
-                <p className="text-[11px] font-medium text-stone-500">Remaining Payable Balance</p>
+                <p className="text-[11px] font-medium text-stone-500">
+                  {(vendor.currentBalance ?? 0) < 0 ? 'Vendor Credit Available' : 'Remaining Payable Balance'}
+                </p>
                 <p className={`text-2xl font-bold tabular-nums tracking-tight mt-0.5 ${
                   (vendor.currentBalance ?? 0) > 0 ? 'text-amber-800' : 'text-emerald-700'
                 }`}>
-                  {formatINR(vendor.currentBalance ?? 0)}
+                  {formatINR(Math.abs(vendor.currentBalance ?? 0))}
                 </p>
-                {(vendor.currentBalance ?? 0) <= 0 && (
+                {(vendor.currentBalance ?? 0) < 0 && (
+                  <p className="text-[10.5px] font-medium text-emerald-700 mt-0.5">
+                    Credit from returned/exchanged parts — deductible from future orders.
+                  </p>
+                )}
+                {(vendor.currentBalance ?? 0) === 0 && (
                   <p className="text-[10.5px] font-medium text-emerald-700 mt-0.5">All cleared — no pending balance due.</p>
                 )}
               </div>
@@ -946,7 +953,7 @@ export const VendorDetailPage = () => {
               to="/admin/parts-messages"
               className="mb-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold"
             >
-              <MessageCircle className="w-3.5 h-3.5" /> WhatsApp Order
+              <MessageCircle className="w-3.5 h-3.5" /> Part Order
             </Link>
           ) : (
             (vendor.currentBalance ?? 0) > 0 && (
@@ -1316,6 +1323,9 @@ const IMPORT_STATUS_META = {
 const PART_STATUS_META = {
   received: { label: 'Received', className: 'bg-emerald-50 text-emerald-700 border-emerald-200', icon: CheckCircle2 },
   not_received: { label: 'Not Received', className: 'bg-rose-50 text-rose-700 border-rose-200', icon: AlertTriangle },
+  returned: { label: 'Returned', className: 'bg-rose-50 text-rose-700 border-rose-200', icon: AlertTriangle },
+  rejected: { label: 'Rejected', className: 'bg-rose-50 text-rose-700 border-rose-200', icon: AlertTriangle },
+  exchange_pending: { label: 'Exchange Pending', className: 'bg-orange-50 text-orange-800 border-orange-200', icon: Clock },
   requested: { label: 'Waiting', className: 'bg-violet-50 text-violet-700 border-violet-200', icon: Clock },
 };
 
@@ -1650,9 +1660,11 @@ const VendorPaymentHistoryTable = ({ payments, totalPaid, currentBalance, onView
           <p className="text-base font-bold text-emerald-700 tabular-nums">{formatINR(totalPaid)}</p>
         </div>
         <div>
-          <p className="text-[10.5px] text-stone-500">Remaining Balance</p>
+          <p className="text-[10.5px] text-stone-500">
+            {currentBalance < 0 ? 'Vendor Credit' : 'Remaining Balance'}
+          </p>
           <p className={`text-base font-bold tabular-nums ${currentBalance > 0 ? 'text-amber-800' : 'text-emerald-700'}`}>
-            {formatINR(currentBalance)}
+            {formatINR(Math.abs(currentBalance))}
           </p>
         </div>
         <div>

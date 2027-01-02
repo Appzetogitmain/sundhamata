@@ -232,6 +232,29 @@ const purchaseSchema = new mongoose.Schema(
       color: { type: String, trim: true, default: '' },
     },
 
+    // Vendor purchase cost allocations (IMEI exact match or FIFO) frozen at sale time for profit tracking
+    costAllocations: {
+      type: [
+        new mongoose.Schema(
+          {
+            vendorPurchaseId: { type: mongoose.Schema.Types.ObjectId, ref: 'VendorPurchase', default: null },
+            poCode: { type: String, trim: true, default: null },
+            vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', default: null },
+            itemId: { type: mongoose.Schema.Types.ObjectId, default: null },
+            imei: { type: String, default: null },
+            qty: { type: Number, required: true, min: 1 },
+            unitCost: { type: Number, required: true, min: 0 },
+            totalCost: { type: Number, required: true, min: 0 },
+            source: { type: String, enum: ['imei', 'fifo', 'product_cost', 'none'], default: 'none' },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    totalCost: { type: Number, min: 0, default: null },
+    grossProfit: { type: Number, default: null },
+
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', required: true },
   },
   { timestamps: true }
@@ -253,5 +276,6 @@ purchaseSchema.index({ repairJobId: 1 }, { sparse: true });
 purchaseSchema.index({ refurbishedPhoneId: 1 }, { sparse: true });
 purchaseSchema.index({ exchangeRefurbishedPhoneId: 1 }, { sparse: true });
 purchaseSchema.index({ 'onlineOrder.orderId': 1 }, { sparse: true });
+purchaseSchema.index({ 'costAllocations.vendorPurchaseId': 1 }, { sparse: true });
 
 export const Purchase = mongoose.model('Purchase', purchaseSchema);

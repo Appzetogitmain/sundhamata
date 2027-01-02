@@ -24,3 +24,5 @@ export { Cart } from './Cart.js';
 export { Order } from './Order.js';
 export { StockMovement } from './StockMovement.js';
 export { PartsOrderBatch } from './PartsOrderBatch.js';
+export { PartIssue } from './PartIssue.js';
+export { VendorPurchase } from './VendorPurchase.js';
