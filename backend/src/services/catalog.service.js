@@ -3,6 +3,7 @@ import { CHECKLIST_KEYS, formatRefurbishedCode } from '../models/RefurbishedPhon
 import { toHeaderCategory } from '../models/CatalogBrand.js';
 import { ApiError } from '../utils/ApiError.js';
 import { buildPagination, containsRegex, paginated } from '../utils/query.js';
+import { resolveProductHighlights } from '../utils/productHighlights.js';
 
 const GRADE_LABELS = Object.freeze({
   A: 'Grade A (Like New)',
@@ -120,14 +121,7 @@ export const serializePublicProduct = (p) => {
   const inStock = !trackStock || stockQty > 0;
   const variants = uniqueNonEmpty([...(p.variants ?? []), ...vpRows.map((vp) => vp.variant)]);
   const colors = uniqueNonEmpty([...(p.colors ?? []), ...vpRows.map((vp) => vp.color)]);
-  const highlights = p.highlights?.length
-    ? p.highlights
-    : [
-        '100% Genuine Brand-Sealed Product',
-        p.warrantyMonths ? `${p.warrantyMonths} Months Brand Warranty` : 'GST Tax Invoice Included',
-        p.brand && p.model ? `${p.brand} ${p.model}` : null,
-        'Store Support & Easy Warranty Claims',
-      ].filter(Boolean);
+  const highlights = resolveProductHighlights(p);
 
   return {
     id: p._id.toString(),

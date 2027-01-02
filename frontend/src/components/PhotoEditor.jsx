@@ -112,7 +112,7 @@ export const PhotoEditor = ({
             <ImagePlus className="w-3.5 h-3.5 text-brand-600" />
             {labels.choose}
           </button>
-          {customer?.photoUrl && (
+          {customer?.photoUrl && onRemove && (
             <button
               type="button"
               role="menuitem"

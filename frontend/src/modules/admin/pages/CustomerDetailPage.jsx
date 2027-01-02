@@ -128,15 +128,11 @@ export const CustomerDetailPage = () => {
               customer={customer}
               className="w-14 h-14 rounded-xl"
               textClassName="text-base"
-              labels={{ take: 'Take photo', choose: 'Upload photo', remove: 'Remove photo' }}
+              labels={{ take: 'Take photo', choose: 'Upload photo' }}
               onUpload={async (blob) => {
                 const updated = await customerService.uploadPhoto(customer.id, blob);
                 setCustomer((prev) => ({ ...prev, photoUrl: updated.photoUrl }));
                 showSuccess('Photo saved', 'The customer will be easier to recognise.');
-              }}
-              onRemove={async () => {
-                await customerService.removePhoto(customer.id);
-                setCustomer((prev) => ({ ...prev, photoUrl: null }));
               }}
               onError={(message) => showError('Photo', message)}
             />
@@ -147,6 +143,11 @@ export const CustomerDetailPage = () => {
               {customer.isVerified && <VerifiedTick className="w-5 h-5" />}
             </h1>
             <span className="text-xs font-normal text-stone-500">({customer.phone || customer.mobile})</span>
+            {customer.registrationSource === 'walk_in' && (
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-1.5 py-0.5">
+                Walk-in
+              </span>
+            )}
             {customer.mobileVerified === false && (
               <span
                 className="text-[11px] font-medium text-stone-500 bg-stone-100 border border-stone-200 rounded-md px-1.5 py-0.5"

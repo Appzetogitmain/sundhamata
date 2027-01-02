@@ -72,6 +72,21 @@ export const getStore = async (_req, res) => {
   sendSuccess(res, { data: { store: serializePublicStore(settings) } });
 };
 
+/**
+ * Public write-only endpoint for the store counter tablet walk-in form.
+ * Always returns the same generic message so callers cannot probe registered mobiles.
+ */
+export const submitWalkIn = async (req, res) => {
+  const { name, mobile, website } = req.valid.body;
+  if (!website) {
+    await customerService.registerWalkInCustomer({ name, mobile });
+  }
+  sendSuccess(res, {
+    data: {},
+    message: 'Thank you for visiting Sundhamata Mobile!',
+  });
+};
+
 // ---- E-commerce: Wishlist, Cart & Orders
 
 export const listMyWishlist = async (req, res) => {

@@ -87,7 +87,9 @@ const formFromProduct = (p) => ({
   stockQty: String(p.stockQty ?? 0),
   trackStock: p.trackStock !== false,
   shortDescription: p.shortDescription ?? '',
-  highlightsText: (p.highlights ?? []).join('\n'),
+  highlightsText: (
+    p.highlights?.length ? p.highlights : p.effectiveHighlights ?? []
+  ).join('\n'),
   variantPricing: (p.variantPricing ?? []).map((vp) => ({
     variant: vp.variant ?? '',
     color: vp.color ?? '',
@@ -1083,16 +1085,44 @@ export const ProductFormPage = () => {
             </div>
 
             {!isService && (
-              <div>
+              <div className="space-y-1.5">
                 <label className={labelClass} htmlFor="product-highlights">Highlights (One Per Line)</label>
                 <textarea
                   id="product-highlights"
-                  rows={3}
+                  rows={4}
                   value={form.highlightsText}
                   onChange={set('highlightsText')}
-                  placeholder={'100% Genuine Sealed\nGST Tax Invoice\n1 Year Warranty'}
+                  placeholder={'100% Genuine Brand-Sealed Product\nGST Tax Invoice Included\nStore Support & Easy Warranty Claims'}
                   className={`${fieldClass} resize-none`}
                 />
+                {isEdit && !(product?.highlights?.length > 0) && form.highlightsText.trim() !== '' && (
+                  <p className="text-[10.5px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    Currently showing the default highlights visible to customers. Edit any line and click <strong>Save Changes</strong> to customize.
+                  </p>
+                )}
+                {form.highlightsText.trim() === '' && (
+                  <div className="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-2 space-y-1">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-stone-500">
+                      Customer view preview (default highlights when left blank)
+                    </p>
+                    <ul className="space-y-0.5 text-[11px] text-stone-700 list-disc pl-4">
+                      {[
+                        '100% Genuine Brand-Sealed Product',
+                        Number(form.warrantyMonths) > 0
+                          ? `${Number(form.warrantyMonths)} Months Brand Warranty`
+                          : 'GST Tax Invoice Included',
+                        form.brand.trim() && form.model.trim()
+                          ? `${form.brand.trim()} ${form.model.trim()}`
+                          : null,
+                        'Store Support & Easy Warranty Claims',
+                      ]
+                        .filter(Boolean)
+                        .map((line) => (
+                          <li key={line}>{line}</li>
+                        ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
           </section>

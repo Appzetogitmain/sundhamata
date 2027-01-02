@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
-import { getStore } from '../controllers/customer.controller.js';
+import { getStore, submitWalkIn } from '../controllers/customer.controller.js';
 import { sendCustomerPhoto } from '../services/customerPhoto.service.js';
 import { sendInquiryPhoto } from '../services/inquiryPhoto.service.js';
 import { getPublicAd, sendPoster } from '../services/startupAd.service.js';
@@ -21,6 +21,7 @@ import {
   catalogRefurbishedQuerySchema,
 } from '../validators/commerce.validators.js';
 import { idParamsSchema } from '../validators/common.js';
+import { walkInCustomerSchema } from '../validators/customer.validators.js';
 import { validate } from '../middleware/validate.js';
 import { HEADER_CATEGORIES } from '../models/CatalogBrand.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -43,6 +44,8 @@ export const createApiRouter = (limiters) => {
 
   router.use('/auth', createAuthRouter(limiters));
   router.get('/store', getStore); // public: store contact details + loyalty rules
+  // public: write-only counter tablet walk-in customer form (no GET, zero PII returned)
+  router.post('/public/walk-in', limiters.walkInSubmit, validate({ body: walkInCustomerSchema }), submitWalkIn);
   // public: active RAM/ROM variant presets for customer inquiries
   router.get('/variants', async (_req, res) => sendSuccess(res, { data: { variants: await listPublicVariants() } }));
   // public: active Category -> Brand -> Model hierarchy (optional ?category=mobile|laptop|accessories)

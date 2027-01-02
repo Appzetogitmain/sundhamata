@@ -76,10 +76,46 @@ export const buildCustomerSearchFilter = (search) => {
   return { $or: or };
 };
 
-export const listCustomers = async ({ page, limit, search, status, sort }) => {
+/**
+ * Records a walk-in visitor from the store counter tablet (name + mobile only).
+ * Never overwrites an existing customer's profile or exposes whether the mobile exists.
+ */
+export const registerWalkInCustomer = async ({ name, mobile }) => {
+  const existing = await Customer.exists({ mobile });
+  if (existing) {
+    logger.info({ mobile: maskMobile(mobile) }, 'Walk-in submission matched existing customer (no overwrite)');
+    return { created: false };
+  }
+
+  const customerCode = formatCustomerCode(await nextSequence('customerCode'));
+  try {
+    const customer = await Customer.create({
+      customerCode,
+      name,
+      mobile,
+      interest: null,
+      loyaltyPoints: 0,
+      registrationSource: 'walk_in',
+      createdBy: null,
+      mobileVerifiedAt: null,
+    });
+    logger.info({ customerId: customer.id, mobile: maskMobile(customer.mobile), source: 'walk_in' }, 'Walk-in customer recorded');
+    return { created: true };
+  } catch (err) {
+    // Concurrent submission with the same mobile — treat identically without leaking existence.
+    if (err?.code === 11000 && err?.keyPattern?.mobile) {
+      logger.info({ mobile: maskMobile(mobile) }, 'Walk-in submission hit duplicate mobile race (no overwrite)');
+      return { created: false };
+    }
+    throw err;
+  }
+};
+
+export const listCustomers = async ({ page, limit, search, status, source = 'all', sort }) => {
   const filter = {};
   if (status === 'active') filter.isActive = true;
   if (status === 'inactive') filter.isActive = false;
+  if (source && source !== 'all') filter.registrationSource = source;
   if (search) Object.assign(filter, buildCustomerSearchFilter(search));
 
   const { skip } = buildPagination({ page, limit });

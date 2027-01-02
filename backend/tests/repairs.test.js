@@ -1,5 +1,8 @@
+import mongoose from 'mongoose';
 import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { RepairJob } from '../src/models/index.js';
+import { backfillUniqueRepairQueueNumbers } from '../src/config/migrations.js';
 import { buildApp, createTestCustomer, loginAsAdmin, loginAsCustomer, useTestDatabase } from './helpers.js';
 
 useTestDatabase(import.meta.url);
@@ -379,7 +382,7 @@ describe('Repairing & Service workflow', () => {
         .expect(201)
     ).body.data.repair;
     const jobId = created.id;
-    expect(created.images).toEqual({ front: null, back: null, extra: null });
+    expect(created.images).toEqual({ front: null, back: null, extra: null, extras: [] });
 
     const png1x1 = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -425,7 +428,7 @@ describe('Repairing & Service workflow', () => {
       .expect(200);
     expect(streamRes.headers['content-type']).toBe('image/png');
 
-    // Remove optional extra photo without affecting front/back
+    // Remove optional legacy extra photo without affecting front/back
     const delRes = await api()
       .delete(`/api/v1/admin/repairs/${jobId}/images/extra`)
       .set('Authorization', adminAuth)
@@ -434,12 +437,44 @@ describe('Repairing & Service workflow', () => {
     expect(delRes.body.data.repair.images.front).not.toBeNull();
     expect(delRes.body.data.repair.images.back).not.toBeNull();
 
-    // Deleting job card succeeds and cleans up GridFS files
+    // Upload multiple extra photos (e.g. 3rd, 4th, 5th) via images/extras
+    const ex1 = await api()
+      .post(`/api/v1/admin/repairs/${jobId}/images/extras`)
+      .set('Authorization', adminAuth)
+      .set('Content-Type', 'application/octet-stream')
+      .send(png1x1)
+      .expect(200);
+    const ex2 = await api()
+      .post(`/api/v1/admin/repairs/${jobId}/images/extras`)
+      .set('Authorization', adminAuth)
+      .set('Content-Type', 'application/octet-stream')
+      .send(png1x1)
+      .expect(200);
+    expect(ex2.body.data.repair.images.extras).toHaveLength(2);
+    const extraKey1 = ex1.body.data.repair.images.extras[0].key;
+    const extraKey2 = ex2.body.data.repair.images.extras[1].key;
+
+    await api().get(`/api/v1/repair-images/${extraKey1}`).expect(200);
+    await api().get(`/api/v1/repair-images/${extraKey2}`).expect(200);
+
+    // Delete a single extra photo by key without touching the other
+    const delEx1 = await api()
+      .delete(`/api/v1/admin/repairs/${jobId}/images/extras/${extraKey1}`)
+      .set('Authorization', adminAuth)
+      .expect(200);
+    expect(delEx1.body.data.repair.images.extras.map((img) => img.key)).toEqual([extraKey2]);
+    await api().get(`/api/v1/repair-images/${extraKey1}`).expect(404);
+    await api().get(`/api/v1/repair-images/${extraKey2}`).expect(200);
+
+    // Deleting job card succeeds and cleans up GridFS files (including remaining extras)
     await api().delete(`/api/v1/admin/repairs/${jobId}`).set('Authorization', adminAuth).expect(200);
     await api().get(`/api/v1${frontRes.body.data.repair.images.front.path}`).expect(404);
+    await api().get(`/api/v1/repair-images/${extraKey2}`).expect(404);
   });
 
-  it('auto-generates required sequential daily queue numbers (Q-01, Q-02) and blocks clearing them', async () => {
+  it('auto-generates globally unique sequential queue numbers (Q-01, Q-02), skips taken numbers, rejects duplicates, and deduplicates legacy data', async () => {
+    await RepairJob.createIndexes();
+
     const peek1 = (
       await api().get('/api/v1/admin/repairs/next-queue-number').set('Authorization', adminAuth).expect(200)
     ).body.data.queueNumber;
@@ -464,10 +499,26 @@ describe('Repairing & Service workflow', () => {
     ).body.data.repair;
     expect(j1.queueNumber).toBe('Q-01');
 
-    const peek2 = (
+    // Manually reserve Q-02 so auto-generation must skip it and allocate Q-03
+    const jManual = (
+      await api()
+        .post('/api/v1/admin/repairs')
+        .set('Authorization', adminAuth)
+        .send({
+          customerId: customer.id,
+          queueNumber: 'Q-02',
+          device: { brand: 'OnePlus', model: 'Nord 4' },
+          issue: { problem: 'Battery drain' },
+        })
+        .expect(201)
+    ).body.data.repair;
+    expect(jManual.queueNumber).toBe('Q-02');
+
+    // Peek skips taken Q-02 without consuming the counter
+    const peekNext = (
       await api().get('/api/v1/admin/repairs/next-queue-number').set('Authorization', adminAuth).expect(200)
     ).body.data.queueNumber;
-    expect(peek2).toBe('Q-02');
+    expect(peekNext).toBe('Q-03');
 
     const j2 = (
       await api()
@@ -481,7 +532,25 @@ describe('Repairing & Service workflow', () => {
         })
         .expect(201)
     ).body.data.repair;
-    expect(j2.queueNumber).toBe('Q-02');
+    expect(j2.queueNumber).toBe('Q-03');
+
+    // Duplicate queueNumber (case-insensitive) on create or update is rejected (409)
+    await api()
+      .post('/api/v1/admin/repairs')
+      .set('Authorization', adminAuth)
+      .send({
+        customerId: customer.id,
+        queueNumber: 'q-01',
+        device: { brand: 'Realme', model: 'Narzo' },
+        issue: { problem: 'Port loose' },
+      })
+      .expect(409);
+
+    await api()
+      .patch(`/api/v1/admin/repairs/${j2.id}`)
+      .set('Authorization', adminAuth)
+      .send({ queueNumber: 'q-02' })
+      .expect(409);
 
     // Clearing an existing queueNumber on update is rejected (422)
     await api()
@@ -489,5 +558,29 @@ describe('Repairing & Service workflow', () => {
       .set('Authorization', adminAuth)
       .send({ queueNumber: null })
       .expect(422);
+
+    // Legacy duplicate queueNumber inserted directly is reassigned cleanly by migration
+    const dupId = new mongoose.Types.ObjectId();
+    await RepairJob.collection.dropIndex('queueNumber_unique_ci');
+    await RepairJob.collection.insertOne({
+      _id: dupId,
+      jobNumber: 999,
+      queueNumber: 'Q-02',
+      customerId: new mongoose.Types.ObjectId(customer.id),
+      device: { type: 'mobile', brand: 'Moto', model: 'G85', accessories: [] },
+      issue: { problem: 'Screen flicker' },
+      status: 'received',
+      statusHistory: [],
+      parts: [],
+      partRequests: [],
+      createdBy: new mongoose.Types.ObjectId(j1.customer.id),
+      createdAt: new Date(Date.now() + 60_000),
+      updatedAt: new Date(Date.now() + 60_000),
+    });
+
+    await backfillUniqueRepairQueueNumbers();
+    const deduped = await RepairJob.findById(dupId).lean();
+    expect(deduped.queueNumber).toBe('Q-04');
+    await RepairJob.createIndexes();
   });
 });

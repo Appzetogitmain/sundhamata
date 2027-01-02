@@ -17,15 +17,17 @@ import { adminPartsBatchService } from '../../../services/adminPartsBatchService
 import {
   ADVANCE_PAYMENT_MODE_LABELS,
   DATA_BACKUP_LABELS,
+  MAX_REPAIR_EXTRA_IMAGES,
   REPAIR_STATUS_META,
   REPAIR_SUBMITTED_BY_LABELS,
   REPAIR_TYPE_LABELS,
   adminRepairService,
+  parseDeviceIdentifier,
 } from '../../../services/adminRepairService';
 import { adminStaffService } from '../../../services/adminStaffService';
 import { customerService } from '../../../services/customerService';
 import { formatDate, formatINR } from '../../../utils/formatters';
-import { IMAGE_ACCEPT, validateImageFile } from '../../../utils/billFile';
+import { validateImageFile } from '../../../utils/billFile';
 import { useToast } from '../context/ToastContext';
 import { UnlockField } from '../components/UnlockField';
 import { ProblemAutocomplete } from '../components/ProblemAutocomplete';
@@ -59,10 +61,8 @@ const EMPTY_FORM = {
   deviceType: 'mobile',
   brand: '',
   model: '',
-  imei: '',
-  serialNumber: '',
+  identifier: '',
   color: '',
-  purchaseDate: '',
   condition: '',
   passcodeNote: '',
   accessories: '',
@@ -79,7 +79,6 @@ const EMPTY_FORM = {
 const REPAIR_PHOTO_SLOTS = [
   { key: 'front', label: '1. Front *', hint: 'Required', required: true },
   { key: 'back', label: '2. Back *', hint: 'Required', required: true },
-  { key: 'extra', label: '3. Extra', hint: 'Optional', required: false },
 ];
 
 const CreateJobModal = ({ onClose, onCreated }) => {
@@ -88,9 +87,11 @@ const CreateJobModal = ({ onClose, onCreated }) => {
   const [custQuery, setCustQuery] = useState('');
   const [custResults, setCustResults] = useState([]);
   const [technicians, setTechnicians] = useState([]);
-  const [photoFiles, setPhotoFiles] = useState({ front: null, back: null, extra: null });
-  const [photoPreviews, setPhotoPreviews] = useState({ front: '', back: '', extra: '' });
+  const [photoFiles, setPhotoFiles] = useState({ front: null, back: null });
+  const [photoPreviews, setPhotoPreviews] = useState({ front: '', back: '' });
+  const [extraPhotos, setExtraPhotos] = useState([]); // [{ id, file, url }]
   const previewsRef = useRef(photoPreviews);
+  const extraPhotosRef = useRef(extraPhotos);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -98,9 +99,16 @@ const CreateJobModal = ({ onClose, onCreated }) => {
   }, [photoPreviews]);
 
   useEffect(() => {
+    extraPhotosRef.current = extraPhotos;
+  }, [extraPhotos]);
+
+  useEffect(() => {
     return () => {
       Object.values(previewsRef.current).forEach((url) => {
         if (url) URL.revokeObjectURL(url);
+      });
+      extraPhotosRef.current.forEach((item) => {
+        if (item.url) URL.revokeObjectURL(item.url);
       });
     };
   }, []);
@@ -125,6 +133,43 @@ const CreateJobModal = ({ onClose, onCreated }) => {
       return { ...prev, [slot]: '' };
     });
     setPhotoFiles((prev) => ({ ...prev, [slot]: null }));
+  };
+
+  const addExtraPhotos = (fileList) => {
+    const files = Array.from(fileList ?? []).filter(Boolean);
+    if (!files.length) return;
+    const remaining = MAX_REPAIR_EXTRA_IMAGES - extraPhotos.length;
+    if (remaining <= 0) {
+      showError('Limit reached', `You can add at most ${MAX_REPAIR_EXTRA_IMAGES} extra photos.`);
+      return;
+    }
+    const nextItems = [];
+    for (const file of files.slice(0, remaining)) {
+      const problem = validateImageFile(file);
+      if (problem) {
+        showError('Invalid image', problem);
+        continue;
+      }
+      nextItems.push({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        file,
+        url: URL.createObjectURL(file),
+      });
+    }
+    if (files.length > remaining) {
+      showError('Limit reached', `Only ${remaining} more extra photo(s) could be added (max ${MAX_REPAIR_EXTRA_IMAGES}).`);
+    }
+    if (nextItems.length) {
+      setExtraPhotos((prev) => [...prev, ...nextItems]);
+    }
+  };
+
+  const removeExtraPhoto = (photoId) => {
+    setExtraPhotos((prev) => {
+      const target = prev.find((p) => p.id === photoId);
+      if (target?.url) URL.revokeObjectURL(target.url);
+      return prev.filter((p) => p.id !== photoId);
+    });
   };
 
   useEffect(() => {
@@ -175,6 +220,16 @@ const CreateJobModal = ({ onClose, onCreated }) => {
       }
     }
 
+    const parsedIdentifier = parseDeviceIdentifier(form.identifier);
+    if (!parsedIdentifier.imei && !parsedIdentifier.serialNumber) {
+      showError('IMEI / Serial No. Required', 'Please enter the device IMEI (15 digits) or Serial No.');
+      return;
+    }
+    if (parsedIdentifier.serialNumber && parsedIdentifier.serialNumber.length > 30) {
+      showError('Invalid IMEI / Serial No.', 'Serial number must be at most 30 characters.');
+      return;
+    }
+
     if (!photoFiles.front || !photoFiles.back) {
       showError('Device Photos Required', 'Please upload both 1. Front and 2. Back photos of the device (3rd photo is optional).');
       return;
@@ -208,7 +263,7 @@ const CreateJobModal = ({ onClose, onCreated }) => {
 
       const payload = {
         customerId: targetCustomerId,
-        // Omit queueNumber so the backend assigns the guaranteed unique daily Q-XX atomically
+        // Omit queueNumber so the backend assigns a globally unique Q-XX atomically
         ...(form.branch.trim() ? { branch: form.branch.trim() } : {}),
         ...(form.alternateMobile.trim() ? { alternateMobile: form.alternateMobile.trim() } : {}),
         ...(form.contactEmail.trim() ? { contactEmail: form.contactEmail.trim() } : {}),
@@ -221,10 +276,9 @@ const CreateJobModal = ({ onClose, onCreated }) => {
           type: form.deviceType,
           brand: form.brand.trim(),
           model: form.model.trim(),
-          ...(form.imei.trim() ? { imei: form.imei.trim() } : {}),
-          ...(form.serialNumber.trim() ? { serialNumber: form.serialNumber.trim() } : {}),
+          ...(parsedIdentifier.imei ? { imei: parsedIdentifier.imei } : {}),
+          ...(parsedIdentifier.serialNumber ? { serialNumber: parsedIdentifier.serialNumber } : {}),
           ...(form.color.trim() ? { color: form.color.trim() } : {}),
-          ...(form.purchaseDate ? { purchaseDate: form.purchaseDate } : {}),
           ...(form.condition.trim() ? { condition: form.condition.trim() } : {}),
           ...(form.passcodeNote.trim() ? { passcodeNote: form.passcodeNote.trim() } : {}),
           accessories: form.accessories
@@ -254,6 +308,16 @@ const CreateJobModal = ({ onClose, onCreated }) => {
           showError(
             'Photo Upload Failed',
             uploadErr.message || `Job card created, but ${label} photo failed to upload. You can re-upload it on the job detail page.`
+          );
+        }
+      }
+      for (let i = 0; i < extraPhotos.length; i += 1) {
+        try {
+          created = await adminRepairService.uploadExtraImage(created.id, extraPhotos[i].file);
+        } catch (uploadErr) {
+          showError(
+            'Extra Photo Upload Failed',
+            uploadErr.message || `Job card created, but extra photo #${i + 3} failed to upload. You can add it on the job detail page.`
           );
         }
       }
@@ -518,24 +582,16 @@ const CreateJobModal = ({ onClose, onCreated }) => {
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="font-medium text-stone-700">IMEI (15 digits, optional)</label>
+              <label className="font-medium text-stone-700">IMEI / Serial No. *</label>
               <input
-                value={form.imei}
-                onChange={(e) => setForm((f) => ({ ...f, imei: e.target.value }))}
-                placeholder="356789012345678"
+                required
+                maxLength={50}
+                value={form.identifier}
+                onChange={(e) => setForm((f) => ({ ...f, identifier: e.target.value }))}
+                placeholder="e.g. 356789012345678 or SN12345XYZ"
                 className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-medium text-stone-700">Serial No. (optional)</label>
-              <input
-                value={form.serialNumber}
-                maxLength={30}
-                onChange={(e) => setForm((f) => ({ ...f, serialNumber: e.target.value }))}
-                placeholder="e.g. SN12345XYZ"
-                className="w-full px-3 py-2 border border-stone-300 rounded-lg uppercase focus:outline-hidden focus:border-brand-600"
               />
             </div>
             <div className="space-y-1">
@@ -549,16 +605,7 @@ const CreateJobModal = ({ onClose, onCreated }) => {
             </div>
           </div>
 
-          <div className="grid sm:grid-cols-3 gap-3">
-            <div className="space-y-1">
-              <label className="font-medium text-stone-700">Purchase Date (optional)</label>
-              <input
-                type="date"
-                value={form.purchaseDate}
-                onChange={(e) => setForm((f) => ({ ...f, purchaseDate: e.target.value }))}
-                className="w-full px-3 py-2 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-              />
-            </div>
+          <div className="grid sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="font-medium text-stone-700">Repair Type</label>
               <select
@@ -608,13 +655,15 @@ const CreateJobModal = ({ onClose, onCreated }) => {
             onChange={(val) => setForm((f) => ({ ...f, accessories: val }))}
           />
 
-          {/* Device Photos (1 Front *, 2 Back *, 3 Optional) */}
+          {/* Device Photos (1 Front *, 2 Back *, + Add multiple extra photos) */}
           <div className="space-y-2 p-3.5 rounded-xl border border-stone-200 bg-stone-50/60">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="font-semibold text-stone-800">Device Photos (Intake Condition)</label>
-              <span className="text-[10.5px] text-stone-500">1. Front &amp; 2. Back required · 3rd optional</span>
+              <span className="text-[10.5px] text-stone-500">
+                1. Front &amp; 2. Back required · Add up to {MAX_REPAIR_EXTRA_IMAGES} more photos
+              </span>
             </div>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
               {REPAIR_PHOTO_SLOTS.map(({ key, label, hint, required }) => {
                 const url = photoPreviews[key];
                 return (
@@ -647,8 +696,7 @@ const CreateJobModal = ({ onClose, onCreated }) => {
                           <span className="text-[9.5px] text-stone-400">{hint}</span>
                           <input
                             type="file"
-                            accept={IMAGE_ACCEPT}
-                            capture="environment"
+                            accept="image/*"
                             className="hidden"
                             onChange={(e) => {
                               pickPhoto(key, e.target.files?.[0]);
@@ -665,8 +713,7 @@ const CreateJobModal = ({ onClose, onCreated }) => {
                           Replace
                           <input
                             type="file"
-                            accept={IMAGE_ACCEPT}
-                            capture="environment"
+                            accept="image/*"
                             className="hidden"
                             onChange={(e) => {
                               pickPhoto(key, e.target.files?.[0]);
@@ -679,6 +726,49 @@ const CreateJobModal = ({ onClose, onCreated }) => {
                   </div>
                 );
               })}
+
+              {extraPhotos.map((item, idx) => (
+                <div key={item.id} className="space-y-1">
+                  <div className="relative aspect-square rounded-xl border-2 border-emerald-300 bg-white overflow-hidden flex items-center justify-center">
+                    <img src={item.url} alt={`Extra ${idx + 3}`} className="w-full h-full object-contain p-1 bg-white" />
+                    <button
+                      type="button"
+                      onClick={() => removeExtraPhoto(item.id)}
+                      className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-stone-900/80 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
+                      aria-label={`Remove photo ${idx + 3}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                  <span className="text-[10px] font-medium text-stone-600 block px-0.5">
+                    {idx + 3}. Extra
+                  </span>
+                </div>
+              ))}
+
+              {extraPhotos.length < MAX_REPAIR_EXTRA_IMAGES && (
+                <div className="space-y-1">
+                  <label className="relative aspect-square rounded-xl border-2 border-dashed border-brand-300 bg-white hover:bg-brand-50/40 hover:border-brand-500 overflow-hidden flex flex-col items-center justify-center gap-1 text-brand-600 cursor-pointer px-1 text-center transition-colors">
+                    <Plus className="w-5 h-5" />
+                    <span className="text-[10.5px] font-semibold">Add Photo</span>
+                    <span className="text-[9.5px] text-stone-400">
+                      {extraPhotos.length === 0 ? 'Optional' : `${extraPhotos.length}/${MAX_REPAIR_EXTRA_IMAGES}`}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        addExtraPhotos(e.target.files);
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <span className="text-[10px] font-medium text-stone-400 block px-0.5 text-center">
+                    Camera / Gallery
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -934,7 +1024,7 @@ export const RepairsPage = () => {
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0"
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            Send Combined WhatsApp →
+            Open WhatsApp Order →
           </Link>
         </div>
       )}

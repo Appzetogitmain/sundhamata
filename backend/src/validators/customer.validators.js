@@ -48,6 +48,13 @@ export const adminCreateCustomerSchema = z.strictObject({
   ...profileFields,
 });
 
+// Public counter-tablet walk-in form (write-only: name + mobile + hidden honeypot)
+export const walkInCustomerSchema = z.strictObject({
+  name: nameSchema,
+  mobile: mobileSchema,
+  website: z.string().max(200).optional(),
+});
+
 export const adminUpdateCustomerSchema = z
   .strictObject({
     name: nameSchema.optional(),
@@ -64,6 +71,7 @@ export const listCustomersQuerySchema = z.object({
   ...paginationSchema,
   search: searchSchema,
   status: z.enum(['all', 'active', 'inactive']).default('all'),
+  source: z.enum(['all', 'self', 'admin', 'walk_in', 'seed']).default('all'),
   sort: z
     .enum(CUSTOMER_SORT_FIELDS.flatMap((f) => [f, `-${f}`]))
     .default('-createdAt'),

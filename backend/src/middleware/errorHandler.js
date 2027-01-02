@@ -9,6 +9,7 @@ const DUPLICATE_KEY_MESSAGES = {
   invoiceNumber: 'A purchase with this invoice number already exists',
   email: 'This email is already in use',
   customerCode: 'Customer code collision, please retry',
+  queueNumber: 'A repair job with this queue number already exists',
 };
 
 const toApiError = (err) => {

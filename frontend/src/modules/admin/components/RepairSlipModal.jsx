@@ -363,14 +363,8 @@ export const RepairSlipModal = ({ isOpen, job, onClose }) => {
                 <td className="border border-stone-800 px-2.5 py-1.5 font-semibold bg-stone-50/70">
                   IMEI / Serial No.
                 </td>
-                <td className="border border-stone-800 px-2.5 py-1.5 font-mono text-[10px] break-all">
+                <td className="border border-stone-800 px-2.5 py-1.5 font-mono text-[10px] break-all" colSpan={3}>
                   {identifierLabel || <BlankLine className="w-full" />}
-                </td>
-                <td className="border border-stone-800 px-2.5 py-1.5 font-semibold bg-stone-50/70">
-                  Purchase Date
-                </td>
-                <td className="border border-stone-800 px-2.5 py-1.5">
-                  {job.device?.purchaseDate ? formatDate(job.device.purchaseDate) : <BlankLine className="w-full" />}
                 </td>
               </tr>
               <tr>

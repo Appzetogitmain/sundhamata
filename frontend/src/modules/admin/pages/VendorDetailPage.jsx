@@ -946,7 +946,7 @@ export const VendorDetailPage = () => {
               to="/admin/parts-messages"
               className="mb-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[11px] font-semibold"
             >
-              <MessageCircle className="w-3.5 h-3.5" /> WhatsApp Parts
+              <MessageCircle className="w-3.5 h-3.5" /> WhatsApp Order
             </Link>
           ) : (
             (vendor.currentBalance ?? 0) > 0 && (

@@ -1,6 +1,18 @@
 import { API_BASE_URL, adminApi } from './api/apiClient';
 
 export const repairImageUrl = (img) => (img?.path ? `${API_BASE_URL}${img.path}` : null);
+export const MAX_REPAIR_EXTRA_IMAGES = 10;
+
+export const getExtraRepairImages = (images) => {
+  const seen = new Set();
+  const list = [];
+  for (const img of [...(images?.extra ? [images.extra] : []), ...(images?.extras ?? [])]) {
+    if (!img?.key || seen.has(img.key)) continue;
+    seen.add(img.key);
+    list.push(img);
+  }
+  return list;
+};
 
 export const REPAIR_STATUS_META = {
   received: { label: 'Received', color: 'bg-sky-50 text-sky-700 border-sky-200' },
@@ -44,6 +56,26 @@ export const ADVANCE_PAYMENT_MODE_LABELS = {
   other: 'Other',
 };
 
+export const formatDeviceIdentifier = (device) =>
+  [device?.imei, device?.serialNumber].filter(Boolean).join(' / ');
+
+export const parseDeviceIdentifier = (raw) => {
+  const trimmed = String(raw ?? '').trim();
+  if (!trimmed) return { imei: null, serialNumber: null };
+  const parts = trimmed.split('/').map((p) => p.trim()).filter(Boolean);
+  if (parts.length === 2) {
+    const d0 = parts[0].replace(/[\s-]/g, '');
+    if (/^\d{15}$/.test(d0)) {
+      return { imei: d0, serialNumber: parts[1].toUpperCase() };
+    }
+  }
+  const digitsOnly = trimmed.replace(/[\s-]/g, '');
+  if (/^\d{15}$/.test(digitsOnly)) {
+    return { imei: digitsOnly, serialNumber: null };
+  }
+  return { imei: null, serialNumber: trimmed.toUpperCase() };
+};
+
 export const adminRepairService = {
   list: (query) => adminApi.get('/admin/repairs', query),
   getNextQueueNumber: () =>
@@ -69,6 +101,10 @@ export const adminRepairService = {
     adminApi.post(`/admin/repairs/${encodeURIComponent(id)}/parts/receive`, payload),
   uploadImage: (id, slot, file) =>
     adminApi.upload(`/admin/repairs/${encodeURIComponent(id)}/images/${encodeURIComponent(slot)}`, file).then((d) => d.repair),
+  uploadExtraImage: (id, file) =>
+    adminApi.upload(`/admin/repairs/${encodeURIComponent(id)}/images/extras`, file).then((d) => d.repair),
   removeImage: (id, slot) =>
     adminApi.delete(`/admin/repairs/${encodeURIComponent(id)}/images/${encodeURIComponent(slot)}`).then((d) => d.repair),
+  removeExtraImage: (id, key) =>
+    adminApi.delete(`/admin/repairs/${encodeURIComponent(id)}/images/extras/${encodeURIComponent(key)}`).then((d) => d.repair),
 };

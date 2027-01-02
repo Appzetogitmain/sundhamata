@@ -19,6 +19,7 @@ export const ACTIVE_REPAIR_STATUSES = Object.freeze([
 ]);
 
 export const REPAIR_SEQUENCE = 'repairJobNumber';
+export const REPAIR_QUEUE_SEQUENCE = 'repairQueueNumber';
 
 /** 1 → "REP-001", 1234 → "REP-1234" */
 export const formatRepairCode = (n) => (n ? `REP-${String(n).padStart(3, '0')}` : null);
@@ -36,6 +37,7 @@ export const REPAIR_TYPES = Object.freeze(['repair', 'inspection', 'warranty']);
 export const DATA_BACKUP_STATUSES = Object.freeze(['done', 'not_done', 'na']);
 export const ADVANCE_PAYMENT_MODES = Object.freeze(['cash', 'upi', 'other']);
 export const REPAIR_IMAGE_SLOTS = Object.freeze(['front', 'back', 'extra']);
+export const MAX_REPAIR_EXTRA_IMAGES = 10;
 
 const repairImageSlotSchema = new mongoose.Schema(
   {
@@ -167,11 +169,14 @@ const repairJobSchema = new mongoose.Schema(
     // Internal staff notes (never exposed to customers)
     notes: { type: String, trim: true, maxlength: 1000, default: null },
 
-    // Intake device photos (GridFS "repairImages"): front, back, and optional extra
+    // Intake device photos (GridFS "repairImages"): mandatory front & back, optional extra(s)
+    // `extra` is kept for backwards compatibility with earlier single-extra records;
+    // new additional photos are appended to `extras`.
     images: {
       front: { type: repairImageSlotSchema, default: null },
       back: { type: repairImageSlotSchema, default: null },
       extra: { type: repairImageSlotSchema, default: null },
+      extras: { type: [repairImageSlotSchema], default: [] },
     },
 
     // Linked Sales invoice (Purchase) once billed through the existing Sales module
@@ -187,6 +192,15 @@ const repairJobSchema = new mongoose.Schema(
 );
 
 repairJobSchema.index({ status: 1, createdAt: -1 });
+repairJobSchema.index(
+  { queueNumber: 1 },
+  {
+    name: 'queueNumber_unique_ci',
+    unique: true,
+    partialFilterExpression: { queueNumber: { $type: 'string' } },
+    collation: { locale: 'en', strength: 2 },
+  }
+);
 repairJobSchema.index({ customerId: 1, createdAt: -1 });
 repairJobSchema.index({ 'device.imei': 1 }, { sparse: true });
 repairJobSchema.index(
@@ -198,5 +212,6 @@ repairJobSchema.index({ 'partRequests.vendorId': 1 }, { sparse: true });
 repairJobSchema.index({ 'images.front.key': 1 }, { sparse: true });
 repairJobSchema.index({ 'images.back.key': 1 }, { sparse: true });
 repairJobSchema.index({ 'images.extra.key': 1 }, { sparse: true });
+repairJobSchema.index({ 'images.extras.key': 1 }, { sparse: true });
 
 export const RepairJob = mongoose.model('RepairJob', repairJobSchema);

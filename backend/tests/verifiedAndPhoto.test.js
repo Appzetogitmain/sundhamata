@@ -116,7 +116,7 @@ describe('Customer profile photo', () => {
     expect(await photoFiles()).toBe(0);
   });
 
-  it('staff can take or remove a customer photo at the counter', async () => {
+  it('staff can take/upload a customer photo at the counter but cannot remove it', async () => {
     const rohit = await createTestCustomer();
     const up = await api()
       .post(`/api/v1/admin/customers/${rohit._id}/photo`)
@@ -129,8 +129,8 @@ describe('Customer profile photo', () => {
     const { auth } = await loginAsCustomer(app, '9876543210');
     expect((await me(auth)).photo.path).toBe(up.body.data.customer.photo.path);
 
-    await api().delete(`/api/v1/admin/customers/${rohit._id}/photo`).set('Authorization', adminAuth).expect(200);
-    expect((await me(auth)).photo).toBeNull();
-    await api().delete(`/api/v1/admin/customers/${rohit._id}/photo`).set('Authorization', adminAuth).expect(404);
+    // Admins are blocked from removing a customer photo; the photo stays intact.
+    await api().delete(`/api/v1/admin/customers/${rohit._id}/photo`).set('Authorization', adminAuth).expect(403);
+    expect((await me(auth)).photo.path).toBe(up.body.data.customer.photo.path);
   });
 });

@@ -6,13 +6,14 @@ import { toUiCustomer } from './api/adapters';
 
 export const customerService = {
   /**
-   * @param {{search?: string, status?: 'all'|'active'|'inactive', limit?: number, sort?: string}} params
+   * @param {{search?: string, status?: 'all'|'active'|'inactive', source?: 'all'|'self'|'admin'|'walk_in'|'seed', limit?: number, sort?: string}} params
    * @returns {Promise<Array>}
    */
-  async getCustomers({ search = '', status = 'all', limit = 100, sort = '-createdAt' } = {}) {
+  async getCustomers({ search = '', status = 'all', source = 'all', limit = 100, sort = '-createdAt' } = {}) {
     const data = await adminApi.get('/admin/customers', {
       search: search.trim() || undefined,
       status,
+      source: source !== 'all' ? source : undefined,
       limit,
       sort,
     });
@@ -29,11 +30,6 @@ export const customerService = {
   /** Photo taken / changed at the counter (resized on the device first) */
   async uploadPhoto(id, blob) {
     const data = await adminApi.upload(`/admin/customers/${encodeURIComponent(id)}/photo`, blob);
-    return toUiCustomer(data.customer);
-  },
-
-  async removePhoto(id) {
-    const data = await adminApi.delete(`/admin/customers/${encodeURIComponent(id)}/photo`);
     return toUiCustomer(data.customer);
   },
 

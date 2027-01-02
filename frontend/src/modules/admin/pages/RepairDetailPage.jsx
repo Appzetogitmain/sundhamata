@@ -16,24 +16,26 @@ import {
 import {
   ADVANCE_PAYMENT_MODE_LABELS,
   DATA_BACKUP_LABELS,
+  MAX_REPAIR_EXTRA_IMAGES,
   REPAIR_DEVICE_LABELS,
   REPAIR_FLOW,
   REPAIR_STATUS_META,
   REPAIR_SUBMITTED_BY_LABELS,
   REPAIR_TYPE_LABELS,
   adminRepairService,
+  formatDeviceIdentifier,
+  getExtraRepairImages,
+  parseDeviceIdentifier,
   repairImageUrl,
 } from '../../../services/adminRepairService';
-import { IMAGE_ACCEPT, validateImageFile } from '../../../utils/billFile';
+import { validateImageFile } from '../../../utils/billFile';
 import { RepairSlipModal } from '../components/RepairSlipModal';
-import { adminProductService } from '../../../services/adminProductService';
 import { adminStaffService } from '../../../services/adminStaffService';
 import { formatDate, formatINR } from '../../../utils/formatters';
 import { useToast } from '../context/ToastContext';
 import {
   PartStatusBadge,
   ReceiveVendorPartsModal,
-  RequestVendorPartsModal,
 } from '../components/VendorPartsModals';
 import {
   PatternLockModal,
@@ -53,16 +55,10 @@ export const RepairDetailPage = () => {
 
   const [job, setJob] = useState(null);
   const [technicians, setTechnicians] = useState([]);
-  const [serviceProducts, setServiceProducts] = useState([]);
-  const [openPartIdx, setOpenPartIdx] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     adminStaffService.listTechnicians().then(setTechnicians).catch(() => {});
-    adminProductService
-      .list({ category: 'service', limit: 100 })
-      .then((res) => setServiceProducts(res.items ?? []))
-      .catch(() => {});
   }, []);
   const [saving, setSaving] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
@@ -82,10 +78,8 @@ export const RepairDetailPage = () => {
     type: 'mobile',
     brand: '',
     model: '',
-    imei: '',
-    serialNumber: '',
+    identifier: '',
     color: '',
-    purchaseDate: '',
     condition: '',
     accessories: '',
     passcodeNote: '',
@@ -104,7 +98,6 @@ export const RepairDetailPage = () => {
   const [advancePaid, setAdvancePaid] = useState('0');
   const [advancePaymentMode, setAdvancePaymentMode] = useState('');
   const [notes, setNotes] = useState('');
-  const [showRequestModal, setShowRequestModal] = useState(false);
   const [receivingRequest, setReceivingRequest] = useState(null);
   const [uploadingSlot, setUploadingSlot] = useState(null);
   const [viewingPhoto, setViewingPhoto] = useState(null);
@@ -136,6 +129,38 @@ export const RepairDetailPage = () => {
       showSuccess('Removed', `Device ${slot} photo removed.`);
     } catch (err) {
       showError('Error', err.message || 'Could not remove photo.');
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
+
+  const handleUploadExtraPhoto = async (file) => {
+    if (!file) return;
+    const problem = validateImageFile(file);
+    if (problem) {
+      showError('Invalid image', problem);
+      return;
+    }
+    setUploadingSlot('extra-add');
+    try {
+      const updated = await adminRepairService.uploadExtraImage(id, file);
+      hydrate(updated);
+      showSuccess('Photo Added', 'Extra device photo uploaded.');
+    } catch (err) {
+      showError('Upload Failed', err.message || 'Could not upload extra photo.');
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
+
+  const handleRemoveExtraPhoto = async (key) => {
+    setUploadingSlot(`extra-${key}`);
+    try {
+      const updated = await adminRepairService.removeExtraImage(id, key);
+      hydrate(updated);
+      showSuccess('Removed', 'Extra device photo removed.');
+    } catch (err) {
+      showError('Error', err.message || 'Could not remove extra photo.');
     } finally {
       setUploadingSlot(null);
     }
@@ -175,10 +200,8 @@ export const RepairDetailPage = () => {
       type: data.device?.type ?? 'mobile',
       brand: data.device?.brand ?? '',
       model: data.device?.model ?? '',
-      imei: data.device?.imei ?? '',
-      serialNumber: data.device?.serialNumber ?? '',
+      identifier: formatDeviceIdentifier(data.device),
       color: data.device?.color ?? '',
-      purchaseDate: data.device?.purchaseDate ? String(data.device.purchaseDate).slice(0, 10) : '',
       condition: data.device?.condition ?? '',
       accessories: (data.device?.accessories ?? []).join(', '),
       passcodeNote: data.device?.passcodeNote ?? '',
@@ -206,17 +229,6 @@ export const RepairDetailPage = () => {
   const handleSave = async ({ advance = false } = {}) => {
     setSaving(true);
     try {
-      const cleanedParts = parts
-        .filter((p) => p.name.trim())
-        .map((p) => ({
-          ...(p.id ? { id: p.id } : {}),
-          name: p.name.trim(),
-          qty: Number(p.qty) || 1,
-          rate: p.source === 'vendor' && p.status !== 'received' ? 0 : Number(p.rate) || 0,
-          vendorCost: p.source === 'vendor' ? Number(p.vendorCost) || 0 : 0,
-          source: p.source ?? 'self',
-          ...(p.status ? { status: p.status } : {}),
-        }));
       let updated = await adminRepairService.update(id, {
         issue: { diagnosis: diagnosis.trim() || null },
         assignedTechnician: technician.trim() || null,
@@ -224,7 +236,6 @@ export const RepairDetailPage = () => {
           amount: estimateAmount !== '' ? Number(estimateAmount) : null,
           expectedDate: expectedDate || null,
         },
-        parts: cleanedParts,
         labourCharge: Number(labourCharge) || 0,
         advancePaid: Number(advancePaid) || 0,
         advancePaymentMode: advancePaymentMode || null,
@@ -244,7 +255,7 @@ export const RepairDetailPage = () => {
         nextStep ? 'Saved & Moved' : 'Saved',
         nextStep
           ? `Details saved and moved to ${REPAIR_STATUS_META[nextStep]?.label ?? nextStep}.`
-          : 'Diagnosis, estimate & parts saved.'
+          : 'Diagnosis & estimate saved.'
       );
     } catch (err) {
       showError('Error', err.message || 'Failed to save changes');
@@ -258,10 +269,18 @@ export const RepairDetailPage = () => {
       showError('Missing Fields', 'Brand, Model, and Problem are required.');
       return;
     }
+    const parsedIdentifier = parseDeviceIdentifier(deviceForm.identifier);
+    if (!parsedIdentifier.imei && !parsedIdentifier.serialNumber) {
+      showError('IMEI / Serial No. Required', 'Please enter the device IMEI (15 digits) or Serial No.');
+      return;
+    }
+    if (parsedIdentifier.serialNumber && parsedIdentifier.serialNumber.length > 30) {
+      showError('Invalid IMEI / Serial No.', 'Serial number must be at most 30 characters.');
+      return;
+    }
     setSavingDevice(true);
     try {
       const updated = await adminRepairService.update(id, {
-        queueNumber: deviceForm.queueNumber.trim() || null,
         branch: deviceForm.branch.trim() || null,
         alternateMobile: deviceForm.alternateMobile.trim() || null,
         contactEmail: deviceForm.contactEmail.trim() || null,
@@ -273,10 +292,9 @@ export const RepairDetailPage = () => {
           type: deviceForm.type || 'mobile',
           brand: deviceForm.brand.trim(),
           model: deviceForm.model.trim(),
-          imei: deviceForm.imei.trim() || null,
-          serialNumber: deviceForm.serialNumber.trim() || null,
+          imei: parsedIdentifier.imei,
+          serialNumber: parsedIdentifier.serialNumber,
           color: deviceForm.color.trim() || null,
-          purchaseDate: deviceForm.purchaseDate || null,
           condition: deviceForm.condition.trim() || null,
           passcodeNote: deviceForm.passcodeNote.trim() || null,
           accessories: deviceForm.accessories
@@ -335,18 +353,7 @@ export const RepairDetailPage = () => {
   const estimatedBalance =
     grandTotal === 0 && parsedEstimate != null ? Math.max(0, parsedEstimate - numericAdvance) : null;
   const statusMeta = REPAIR_STATUS_META[job.status] ?? REPAIR_STATUS_META.received;
-  const savedPendingVendorParts = (job.parts ?? []).filter(
-    (p) => p.id && p.source === 'vendor' && p.status === 'pending'
-  );
   const openPartRequests = (job.partRequests ?? []).filter((r) => r.status === 'requested');
-
-  const handleRequestVendorParts = async (payload) => {
-    const res = await adminRepairService.requestParts(id, payload);
-    hydrate(res.repair);
-    setEditingDetails(false);
-    showSuccess('WhatsApp Ready', `Request prepared for ${res.request?.vendorName || 'vendor'}.`);
-    return res;
-  };
 
   const handleReceiveVendorParts = async (payload) => {
     const res = await adminRepairService.receiveParts(id, payload);
@@ -536,13 +543,16 @@ export const RepairDetailPage = () => {
               <div className="space-y-3">
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   <div className="space-y-1">
-                    <label className="font-medium text-stone-700">Queue No.</label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="font-medium text-stone-700">Queue No.</label>
+                      <span className="px-1.5 py-0.5 rounded bg-brand-50 border border-brand-200 text-brand-700 text-[9.5px] font-bold uppercase tracking-wider">
+                        Auto-generated
+                      </span>
+                    </div>
                     <input
+                      readOnly
                       value={deviceForm.queueNumber}
-                      maxLength={30}
-                      onChange={(e) => setDeviceForm((f) => ({ ...f, queueNumber: e.target.value }))}
-                      placeholder="e.g. Q-12"
-                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                      className="w-full px-3 py-1.5 border border-stone-200 bg-stone-50 text-stone-900 font-mono font-semibold rounded-lg focus:outline-hidden cursor-default"
                     />
                   </div>
                   <div className="space-y-1">
@@ -631,23 +641,15 @@ export const RepairDetailPage = () => {
                       className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label className="font-medium text-stone-700">IMEI (15 digits)</label>
+                  <div className="space-y-1 sm:col-span-2 lg:col-span-2">
+                    <label className="font-medium text-stone-700">IMEI / Serial No. *</label>
                     <input
-                      value={deviceForm.imei}
-                      onChange={(e) => setDeviceForm((f) => ({ ...f, imei: e.target.value }))}
-                      placeholder="356789012345678"
+                      required
+                      maxLength={50}
+                      value={deviceForm.identifier}
+                      onChange={(e) => setDeviceForm((f) => ({ ...f, identifier: e.target.value }))}
+                      placeholder="e.g. 356789012345678 or SN12345XYZ"
                       className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-medium text-stone-700">Serial No.</label>
-                    <input
-                      value={deviceForm.serialNumber}
-                      maxLength={30}
-                      onChange={(e) => setDeviceForm((f) => ({ ...f, serialNumber: e.target.value }))}
-                      placeholder="e.g. SN12345XYZ"
-                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg uppercase focus:outline-hidden focus:border-brand-600"
                     />
                   </div>
                   <div className="space-y-1">
@@ -656,15 +658,6 @@ export const RepairDetailPage = () => {
                       value={deviceForm.color}
                       onChange={(e) => setDeviceForm((f) => ({ ...f, color: e.target.value }))}
                       placeholder="e.g. Awesome Black"
-                      className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-medium text-stone-700">Purchase Date</label>
-                    <input
-                      type="date"
-                      value={deviceForm.purchaseDate}
-                      onChange={(e) => setDeviceForm((f) => ({ ...f, purchaseDate: e.target.value }))}
                       className="w-full px-3 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
                     />
                   </div>
@@ -750,9 +743,7 @@ export const RepairDetailPage = () => {
                   <div><span className="text-stone-500">Type:</span> <span className="font-medium text-stone-900">{REPAIR_DEVICE_LABELS[job.device.type] ?? job.device.type}</span></div>
                   <div><span className="text-stone-500">Device:</span> <span className="font-medium text-stone-900">{job.device.brand}{job.device.model && job.device.model !== '—' ? ` ${job.device.model}` : ''}</span></div>
                   <div><span className="text-stone-500">Color:</span> <span className="font-medium text-stone-900">{job.device.color || '—'}</span></div>
-                  <div><span className="text-stone-500">IMEI:</span> <span className="font-medium text-stone-900 font-mono text-[11px]">{job.device.imei || '—'}</span></div>
-                  <div><span className="text-stone-500">Serial No.:</span> <span className="font-medium text-stone-900 font-mono text-[11px]">{job.device.serialNumber || '—'}</span></div>
-                  <div><span className="text-stone-500">Purchase Date:</span> <span className="font-medium text-stone-900">{job.device.purchaseDate ? formatDate(job.device.purchaseDate) : '—'}</span></div>
+                  <div><span className="text-stone-500">IMEI / Serial No.:</span> <span className="font-medium text-stone-900 font-mono text-[11px]">{formatDeviceIdentifier(job.device) || '—'}</span></div>
                   <div><span className="text-stone-500">Repair Type:</span> <span className="font-medium text-stone-900">{REPAIR_TYPE_LABELS[job.repairType] ?? 'Repair'}</span></div>
                   <div><span className="text-stone-500">Data Backup:</span> <span className="font-medium text-stone-900">{job.dataBackup ? (DATA_BACKUP_LABELS[job.dataBackup] ?? job.dataBackup) : '—'}</span></div>
                   <div><span className="text-stone-500">Received By:</span> <span className="font-medium text-stone-900">{job.receivedBy || '—'}</span></div>
@@ -795,7 +786,7 @@ export const RepairDetailPage = () => {
           <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-4 shadow-2xs text-xs">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-stone-900">Diagnosis, Estimate & Parts</h2>
+                <h2 className="text-sm font-semibold text-stone-900">Diagnosis &amp; Estimate</h2>
                 {!editingDetails && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10.5px] font-semibold">
                     <Check className="w-3 h-3" />
@@ -878,18 +869,13 @@ export const RepairDetailPage = () => {
                 <div className="pt-2 border-t border-stone-100 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-stone-800 block">Spare Parts Used</span>
-                    <div className="flex flex-wrap items-center gap-1.5 print:hidden">
-                      {savedPendingVendorParts.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setShowRequestModal(true)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 cursor-pointer"
-                        >
-                          <MessageCircle className="w-3 h-3" />
-                          Send to Vendor ({savedPendingVendorParts.length})
-                        </button>
-                      )}
-                    </div>
+                    <Link
+                      to={`/admin/parts-messages?openRepair=${job.id}`}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 print:hidden"
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      Manage in WhatsApp Order →
+                    </Link>
                   </div>
                   {openPartRequests.length > 0 && (
                     <div className="space-y-1.5 print:hidden">
@@ -947,7 +933,12 @@ export const RepairDetailPage = () => {
                       ))}
                     </div>
                   ) : (
-                    <p className="text-stone-400 italic">No spare parts added.</p>
+                    <p className="text-stone-400 italic">
+                      No spare parts added yet. Add spare parts from{' '}
+                      <Link to={`/admin/parts-messages?openRepair=${job.id}`} className="text-emerald-700 font-semibold not-italic hover:underline">
+                        WhatsApp Order
+                      </Link>.
+                    </p>
                   )}
                 </div>
 
@@ -1026,160 +1017,18 @@ export const RepairDetailPage = () => {
               />
             </div>
 
-            {/* Spare parts list */}
-            <div className="space-y-2 pt-2 border-t border-stone-100">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <label className="font-semibold text-stone-800">Spare Parts Used</label>
-                  <p className="text-[10.5px] text-stone-500">
-                    Choose <strong>Self</strong> (in-house stock) or <strong>Vendor</strong> (save first, then send on WhatsApp — no price needed).
-                  </p>
-                </div>
-                <div className="flex items-center gap-2 print:hidden">
-                  {savedPendingVendorParts.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowRequestModal(true)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 cursor-pointer"
-                    >
-                      <MessageCircle className="w-3 h-3" />
-                      Send to Vendor ({savedPendingVendorParts.length})
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setParts((prev) => [...prev, { name: '', qty: 1, rate: 0, source: 'self', status: 'self' }])}
-                    className="inline-flex items-center gap-1 text-brand-700 font-semibold hover:underline cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Add Part
-                  </button>
-                </div>
+            {/* Spare parts notice (managed from WhatsApp Order) */}
+            <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 print:hidden">
+              <div className="text-[11px] text-emerald-900">
+                <strong className="font-semibold">Spare Parts</strong> ({job.parts?.length ?? 0}) are added and managed from <strong>WhatsApp Order</strong>.
               </div>
-              {parts.length === 0 ? (
-                <p className="text-stone-400 italic">No spare parts added yet.</p>
-              ) : (
-                <div className="space-y-2">
-                  {parts.map((p, idx) => {
-                    const q = String(p.name || '').trim().toLowerCase();
-                    const matches = serviceProducts
-                      .filter((sp) => !q || sp.name.toLowerCase().includes(q) || (sp.brand || '').toLowerCase().includes(q))
-                      .slice(0, 8);
-                    const isVendor = (p.source ?? 'self') === 'vendor';
-                    const awaitingVendor = isVendor && p.status !== 'received';
-                    return (
-                      <div key={p.id || idx} className="space-y-1">
-                        <div className="grid grid-cols-12 gap-2 items-center">
-                          <div className="col-span-5 relative">
-                            <input
-                              placeholder="Pick service product or type part..."
-                              value={p.name}
-                              onFocus={() => setOpenPartIdx(idx)}
-                              onBlur={() => setTimeout(() => setOpenPartIdx((cur) => (cur === idx ? null : cur)), 150)}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setOpenPartIdx(idx);
-                                setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, name: val } : x)));
-                              }}
-                              className="w-full px-2.5 py-1.5 border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
-                            />
-                            {openPartIdx === idx && matches.length > 0 && (
-                              <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-stone-200 rounded-lg shadow-lg z-30 max-h-48 overflow-y-auto print:hidden">
-                                {matches.map((sp) => (
-                                  <button
-                                    key={sp.id}
-                                    type="button"
-                                    onMouseDown={(e) => {
-                                      e.preventDefault();
-                                      setParts((prev) =>
-                                        prev.map((x, i) =>
-                                          i === idx
-                                            ? {
-                                                ...x,
-                                                name: sp.name,
-                                                rate: awaitingVendor ? 0 : sp.lastPrice != null ? sp.lastPrice : x.rate,
-                                              }
-                                            : x
-                                        )
-                                      );
-                                      setOpenPartIdx(null);
-                                    }}
-                                    className="w-full text-left px-3 py-2 hover:bg-stone-50 flex items-center justify-between gap-2 border-b border-stone-100 last:border-0 cursor-pointer"
-                                  >
-                                    <span className="truncate font-medium text-stone-900">
-                                      {sp.name}
-                                      {sp.brand ? <span className="text-stone-400 font-normal"> · {sp.brand}</span> : null}
-                                    </span>
-                                    {sp.lastPrice != null && (
-                                      <span className="shrink-0 font-semibold text-emerald-700 tabular-nums">
-                                        {formatINR(sp.lastPrice)}
-                                      </span>
-                                    )}
-                                  </button>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          <select
-                            value={isVendor ? 'vendor' : 'self'}
-                            disabled={p.status === 'received' || p.status === 'requested'}
-                            onChange={(e) => {
-                              const nextSource = e.target.value;
-                              setParts((prev) =>
-                                prev.map((x, i) =>
-                                  i === idx
-                                    ? {
-                                        ...x,
-                                        source: nextSource,
-                                        status: nextSource === 'vendor' ? 'pending' : 'self',
-                                        rate: nextSource === 'vendor' ? 0 : x.rate,
-                                      }
-                                    : x
-                                )
-                              );
-                            }}
-                            className="col-span-2 px-1.5 py-1.5 border border-stone-300 rounded-lg bg-white text-[11px] font-medium disabled:opacity-60"
-                          >
-                            <option value="self">Self</option>
-                            <option value="vendor">Vendor</option>
-                          </select>
-                          <input
-                            type="number"
-                            min="1"
-                            placeholder="Qty"
-                            value={p.qty}
-                            onChange={(e) => setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, qty: e.target.value } : x)))}
-                            className="col-span-1 px-1 py-1.5 border border-stone-300 rounded-lg text-center"
-                          />
-                          <input
-                            type="number"
-                            min="0"
-                            disabled={awaitingVendor}
-                            placeholder={awaitingVendor ? 'On receipt' : 'Price'}
-                            value={awaitingVendor ? '' : p.rate}
-                            onChange={(e) => setParts((prev) => prev.map((x, i) => (i === idx ? { ...x, rate: e.target.value } : x)))}
-                            className="col-span-3 px-2 py-1.5 border border-stone-300 rounded-lg text-right disabled:bg-stone-100 disabled:text-stone-400"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setParts((prev) => prev.filter((_, i) => i !== idx))}
-                            className="col-span-1 text-stone-400 hover:text-rose-600 flex justify-center cursor-pointer print:hidden"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                        {p.id && isVendor && (
-                          <div className="pl-1 flex items-center gap-2">
-                            <PartStatusBadge source={p.source} status={p.status} vendorName={p.vendorName} />
-                            {p.status === 'received' && p.vendorAmount > 0 && (
-                              <span className="text-[10px] text-stone-500">Vendor Cost: {formatINR(p.vendorAmount)}</span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <Link
+                to={`/admin/parts-messages?openRepair=${job.id}`}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-semibold hover:bg-emerald-700 shrink-0"
+              >
+                <MessageCircle className="w-3 h-3" />
+                Open in WhatsApp Order →
+              </Link>
             </div>
 
             <div className="grid sm:grid-cols-3 gap-3 pt-2 border-t border-stone-100">
@@ -1249,82 +1098,144 @@ export const RepairDetailPage = () => {
           </div>
 
           <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-3 shadow-2xs text-xs print:hidden">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-stone-900">Device Photos</h2>
-              <span className="text-[10.5px] text-stone-400">Front · Back · Optional</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                { key: 'front', label: '1. Front' },
-                { key: 'back', label: '2. Back' },
-                { key: 'extra', label: '3. Extra' },
-              ].map(({ key, label }) => {
-                const url = repairImageUrl(job.images?.[key]);
-                const busy = uploadingSlot === key;
-                return (
-                  <div key={key} className="space-y-1">
-                    <div className="relative aspect-square rounded-lg border border-dashed border-stone-300 bg-stone-50 overflow-hidden flex items-center justify-center">
-                      {url ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setViewingPhoto({ url, label })}
-                            className="w-full h-full cursor-pointer"
-                            title={`View ${label}`}
-                          >
-                            <img src={url} alt={`${job.jobCode} ${label}`} className="w-full h-full object-contain p-0.5 bg-white" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleRemovePhoto(key)}
-                            className="absolute top-1 right-1 w-4.5 h-4.5 rounded-full bg-stone-900/80 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
-                            aria-label={`Remove ${label} photo`}
-                          >
-                            <X className="w-2.5 h-2.5" />
-                          </button>
-                        </>
-                      ) : (
-                        <label className="w-full h-full flex flex-col items-center justify-center gap-0.5 text-stone-400 hover:text-brand-600 cursor-pointer text-center px-1">
-                          <ImagePlus className="w-4 h-4" />
-                          <span className="text-[9.5px] font-medium">{busy ? '...' : label}</span>
-                          <input
-                            type="file"
-                            accept={IMAGE_ACCEPT}
-                            capture="environment"
-                            disabled={busy}
-                            className="hidden"
-                            onChange={(e) => {
-                              handleUploadPhoto(key, e.target.files?.[0]);
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[9.5px] text-stone-500 font-medium">{label}</span>
-                      {url && (
-                        <label className="text-[9.5px] font-semibold text-brand-600 hover:underline cursor-pointer">
-                          {busy ? '...' : 'Replace'}
-                          <input
-                            type="file"
-                            accept={IMAGE_ACCEPT}
-                            capture="environment"
-                            disabled={busy}
-                            className="hidden"
-                            onChange={(e) => {
-                              handleUploadPhoto(key, e.target.files?.[0]);
-                              e.target.value = '';
-                            }}
-                          />
-                        </label>
-                      )}
-                    </div>
+            {(() => {
+              const extraImages = getExtraRepairImages(job.images);
+              return (
+                <>
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-stone-900">Device Photos</h2>
+                    <span className="text-[10.5px] text-stone-400">
+                      Front · Back · {extraImages.length}/{MAX_REPAIR_EXTRA_IMAGES} extra
+                    </span>
                   </div>
-                );
-              })}
-            </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { key: 'front', label: '1. Front' },
+                      { key: 'back', label: '2. Back' },
+                    ].map(({ key, label }) => {
+                      const url = repairImageUrl(job.images?.[key]);
+                      const busy = uploadingSlot === key;
+                      return (
+                        <div key={key} className="space-y-1">
+                          <div className="relative aspect-square rounded-lg border border-dashed border-stone-300 bg-stone-50 overflow-hidden flex items-center justify-center">
+                            {url ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setViewingPhoto({ url, label })}
+                                  className="w-full h-full cursor-pointer"
+                                  title={`View ${label}`}
+                                >
+                                  <img src={url} alt={`${job.jobCode} ${label}`} className="w-full h-full object-contain p-0.5 bg-white" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleRemovePhoto(key)}
+                                  className="absolute top-1 right-1 w-4.5 h-4.5 rounded-full bg-stone-900/80 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
+                                  aria-label={`Remove ${label} photo`}
+                                >
+                                  <X className="w-2.5 h-2.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <label className="w-full h-full flex flex-col items-center justify-center gap-0.5 text-stone-400 hover:text-brand-600 cursor-pointer text-center px-1">
+                                <ImagePlus className="w-4 h-4" />
+                                <span className="text-[9.5px] font-medium">{busy ? '...' : label}</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  disabled={busy}
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    handleUploadPhoto(key, e.target.files?.[0]);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-[9.5px] text-stone-500 font-medium">{label}</span>
+                            {url && (
+                              <label className="text-[9.5px] font-semibold text-brand-600 hover:underline cursor-pointer">
+                                {busy ? '...' : 'Replace'}
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  disabled={busy}
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    handleUploadPhoto(key, e.target.files?.[0]);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {extraImages.map((img, idx) => {
+                      const url = repairImageUrl(img);
+                      const label = `${idx + 3}. Extra`;
+                      const busy = uploadingSlot === `extra-${img.key}`;
+                      return (
+                        <div key={img.key} className="space-y-1">
+                          <div className="relative aspect-square rounded-lg border border-emerald-200 bg-white overflow-hidden flex items-center justify-center">
+                            <button
+                              type="button"
+                              onClick={() => setViewingPhoto({ url, label })}
+                              className="w-full h-full cursor-pointer"
+                              title={`View ${label}`}
+                            >
+                              <img src={url} alt={`${job.jobCode} ${label}`} className="w-full h-full object-contain p-0.5 bg-white" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleRemoveExtraPhoto(img.key)}
+                              className="absolute top-1 right-1 w-4.5 h-4.5 rounded-full bg-stone-900/80 text-white flex items-center justify-center hover:bg-rose-600 cursor-pointer"
+                              aria-label={`Remove ${label} photo`}
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          </div>
+                          <span className="text-[9.5px] text-stone-500 font-medium block">{label}</span>
+                        </div>
+                      );
+                    })}
+
+                    {extraImages.length < MAX_REPAIR_EXTRA_IMAGES && (
+                      <div className="space-y-1">
+                        <label
+                          className={`relative aspect-square rounded-lg border border-dashed border-brand-300 bg-white hover:bg-brand-50/40 hover:border-brand-500 overflow-hidden flex flex-col items-center justify-center gap-0.5 text-brand-600 cursor-pointer text-center px-1 transition-colors ${
+                            uploadingSlot === 'extra-add' ? 'opacity-60 pointer-events-none' : ''
+                          }`}
+                        >
+                          <Plus className="w-4 h-4" />
+                          <span className="text-[9.5px] font-semibold">
+                            {uploadingSlot === 'extra-add' ? 'Uploading...' : 'Add Photo'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingSlot === 'extra-add'}
+                            className="hidden"
+                            onChange={(e) => {
+                              handleUploadExtraPhoto(e.target.files?.[0]);
+                              e.target.value = '';
+                            }}
+                          />
+                        </label>
+                        <span className="text-[9.5px] text-stone-400 font-medium block text-center">Add more</span>
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
           </div>
 
           <div className="bg-white rounded-xl border border-stone-200/80 p-5 space-y-3 shadow-2xs text-xs print:hidden">
@@ -1362,16 +1273,6 @@ export const RepairDetailPage = () => {
           readOnly
           initialPattern={parsePasscodeNote(job.device.passcodeNote).pattern}
           onClose={() => setViewingPattern(false)}
-        />
-      )}
-
-      {showRequestModal && (
-        <RequestVendorPartsModal
-          refCode={job.jobCode}
-          deviceLabel={[job.device?.brand, job.device?.model].filter((x) => x && x !== '—').join(' ')}
-          pendingParts={savedPendingVendorParts}
-          onClose={() => setShowRequestModal(false)}
-          onSubmit={handleRequestVendorParts}
         />
       )}
 

@@ -29,6 +29,7 @@ import * as categoryService from '../services/category.service.js';
 import * as commerceService from '../services/commerce.service.js';
 import * as inventoryService from '../services/inventory.service.js';
 import * as partsBatchService from '../services/partsBatch.service.js';
+import { ApiError } from '../utils/ApiError.js';
 import { sendCreated, sendSuccess } from '../utils/apiResponse.js';
 import { serializeProduct, serializeSettings, serializeTicket } from '../utils/serializers.js';
 
@@ -246,10 +247,8 @@ export const uploadCustomerPhoto = async (req, res) => {
   sendSuccess(res, { data: { customer }, message: 'Photo updated' });
 };
 
-export const deleteCustomerPhoto = async (req, res) => {
-  await customerPhotoService.removeCustomerPhoto(req.valid.params.id, { by: 'admin', actorId: req.admin.id });
-  const customer = await customerService.getCustomerWithStats(req.valid.params.id);
-  sendSuccess(res, { data: { customer }, message: 'Photo removed' });
+export const deleteCustomerPhoto = async () => {
+  throw ApiError.forbidden('Admins cannot remove a customer photo.');
 };
 
 // ---- Offers (Admin → Coupons): coupon campaigns created by the staff
@@ -452,11 +451,25 @@ export const uploadRepairImage = async (req, res) => {
   sendSuccess(res, { data: { repair }, message: 'Image uploaded' });
 };
 
+export const uploadRepairExtraImage = async (req, res) => {
+  const { id } = req.valid.params;
+  await repairImageService.addRepairExtraImage(id, req.body, req.admin);
+  const repair = await repairService.getRepairJob(id);
+  sendSuccess(res, { data: { repair }, message: 'Extra image uploaded' });
+};
+
 export const deleteRepairImage = async (req, res) => {
   const { id, slot } = req.valid.params;
   await repairImageService.removeRepairImage(id, slot, req.admin);
   const repair = await repairService.getRepairJob(id);
   sendSuccess(res, { data: { repair }, message: 'Image removed' });
+};
+
+export const deleteRepairExtraImage = async (req, res) => {
+  const { id, key } = req.valid.params;
+  await repairImageService.removeRepairExtraImage(id, key, req.admin);
+  const repair = await repairService.getRepairJob(id);
+  sendSuccess(res, { data: { repair }, message: 'Extra image removed' });
 };
 
 export const requestRefurbishedParts = async (req, res) => {

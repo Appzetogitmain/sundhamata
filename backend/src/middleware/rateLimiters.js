@@ -7,6 +7,7 @@ const DEFAULT_LIMITS = {
   otpVerify: { windowMs: 15 * 60 * 1000, limit: 20 },
   customerCheck: { windowMs: 15 * 60 * 1000, limit: 30 },
   adminLogin: { windowMs: 15 * 60 * 1000, limit: 10 },
+  walkInSubmit: { windowMs: 15 * 60 * 1000, limit: 60 },
 };
 
 const buildLimiter = ({ windowMs, limit }, message, extra = {}) =>
@@ -45,5 +46,6 @@ export const createRateLimiters = (overrides = {}) => {
     adminLogin: buildLimiter(limits.adminLogin, 'Too many login attempts. Please try again later.', {
       skipSuccessfulRequests: true,
     }),
+    walkInSubmit: buildLimiter(limits.walkInSubmit, 'Too many submissions. Please try again in a few minutes.'),
   };
 };

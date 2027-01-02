@@ -1,6 +1,7 @@
 import { Counter, Customer, Inquiry, Purchase, RepairJob, Vendor, nextSequence } from '../models/index.js';
 import {
   ACTIVE_REPAIR_STATUSES,
+  REPAIR_QUEUE_SEQUENCE,
   REPAIR_SEQUENCE,
   formatRepairCode,
   parseRepairCode,
@@ -16,16 +17,43 @@ import { deleteRepairImageFiles } from './repairImage.service.js';
 
 const roundMoney = (value) => Math.round((Number(value) || 0) * 100) / 100;
 
-const todayIstKey = () =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+const QUEUE_CI_COLLATION = Object.freeze({ locale: 'en', strength: 2 });
 
 export const formatQueueNumber = (n) => `Q-${String(n).padStart(2, '0')}`;
-const repairQueueSequenceKey = (dateKey = todayIstKey()) => `repairQueue:${dateKey}`;
 
-/** Peeks the next daily queue number (IST) without incrementing the counter. */
+const queueNumberExists = async (value, excludeId = null) => {
+  const filter = { queueNumber: value, ...(excludeId ? { _id: { $ne: excludeId } } : {}) };
+  return Boolean(await RepairJob.exists(filter).collation(QUEUE_CI_COLLATION));
+};
+
+const ensureQueueNumberAvailable = async (value, excludeId = null) => {
+  if (await queueNumberExists(value, excludeId)) {
+    throw ApiError.conflict(`Queue number ${value} is already assigned to another job card.`, [
+      { field: 'queueNumber', message: 'Queue number must be unique' },
+    ]);
+  }
+};
+
+/** Atomically allocates the next globally unique queue number (never resets daily). */
+const allocateUniqueQueueNumber = async () => {
+  for (let i = 0; i < 100; i += 1) {
+    const candidate = formatQueueNumber(await nextSequence(REPAIR_QUEUE_SEQUENCE));
+    if (!(await queueNumberExists(candidate))) return candidate;
+  }
+  throw ApiError.conflict('Could not allocate a unique queue number. Please retry.');
+};
+
+const isQueueDuplicateError = (err) =>
+  err?.code === 11000 && Object.keys(err.keyPattern ?? err.keyValue ?? {}).includes('queueNumber');
+
+/** Peeks the next globally unique queue number without incrementing the counter. */
 export const peekNextQueueNumber = async () => {
-  const doc = await Counter.findById(repairQueueSequenceKey()).lean();
-  return { queueNumber: formatQueueNumber((doc?.seq ?? 0) + 1) };
+  const doc = await Counter.findById(REPAIR_QUEUE_SEQUENCE).lean();
+  let seq = (doc?.seq ?? 0) + 1;
+  while (await queueNumberExists(formatQueueNumber(seq))) {
+    seq += 1;
+  }
+  return { queueNumber: formatQueueNumber(seq) };
 };
 
 const serializeRepairImageSlot = (img) =>
@@ -187,6 +215,7 @@ export const serializeRepairJob = (job, { audience = 'admin' } = {}) => {
       front: serializeRepairImageSlot(job.images?.front),
       back: serializeRepairImageSlot(job.images?.back),
       extra: serializeRepairImageSlot(job.images?.extra),
+      extras: (job.images?.extras ?? []).map(serializeRepairImageSlot).filter(Boolean),
     },
     totals,
     billing: {
@@ -232,54 +261,68 @@ export const createRepairJob = async (input, admin) => {
 
   const parts = computeParts(input.parts ?? []);
   const jobNumber = await nextSequence(REPAIR_SEQUENCE);
-  const queueNumber =
-    (input.queueNumber && String(input.queueNumber).trim()) ||
-    formatQueueNumber(await nextSequence(repairQueueSequenceKey()));
+  const explicitQueueNumber = input.queueNumber ? String(input.queueNumber).trim() : '';
+  if (explicitQueueNumber) {
+    await ensureQueueNumberAvailable(explicitQueueNumber);
+  }
   const now = new Date();
 
-  const job = await RepairJob.create({
-    jobNumber,
-    queueNumber,
-    branch: input.branch ?? null,
-    customerId: customer._id,
-    alternateMobile: input.alternateMobile ?? null,
-    contactEmail: input.contactEmail ?? null,
-    submittedBy: input.submittedBy ?? 'customer',
-    idReference: input.idReference ?? null,
-    repairType: input.repairType ?? 'repair',
-    dataBackup: input.dataBackup ?? null,
-    advancePaymentMode: input.advancePaymentMode ?? null,
-    device: {
-      ...input.device,
-      imei: input.device.imei ?? null,
-      serialNumber: input.device.serialNumber ?? null,
-      color: input.device.color ?? null,
-      purchaseDate: input.device.purchaseDate ?? null,
-      condition: input.device.condition ?? null,
-      passcodeNote: input.device.passcodeNote ?? null,
-      accessories: input.device.accessories ?? [],
-    },
-    issue: {
-      problem: input.issue.problem,
-      details: input.issue.details ?? null,
-      diagnosis: input.issue.diagnosis ?? null,
-    },
-    assignedTechnician: input.assignedTechnician ?? null,
-    status: 'received',
-    statusHistory: [{ status: 'received', note: 'Job card created', at: now, by: admin._id }],
-    estimate: {
-      amount: input.estimate?.amount ?? null,
-      expectedDate: input.estimate?.expectedDate ?? null,
-      approved: null,
-      approvedAt: null,
-    },
-    parts,
-    labourCharge: roundMoney(input.labourCharge ?? 0),
-    advancePaid: roundMoney(input.advancePaid ?? 0),
-    notes: input.notes ?? null,
-    createdBy: admin._id,
-    updatedBy: admin._id,
-  });
+  let job;
+  const maxAttempts = explicitQueueNumber ? 1 : 5;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const queueNumber = explicitQueueNumber || (await allocateUniqueQueueNumber());
+    try {
+      job = await RepairJob.create({
+        jobNumber,
+        queueNumber,
+        branch: input.branch ?? null,
+        customerId: customer._id,
+        alternateMobile: input.alternateMobile ?? null,
+        contactEmail: input.contactEmail ?? null,
+        submittedBy: input.submittedBy ?? 'customer',
+        idReference: input.idReference ?? null,
+        repairType: input.repairType ?? 'repair',
+        dataBackup: input.dataBackup ?? null,
+        advancePaymentMode: input.advancePaymentMode ?? null,
+        device: {
+          ...input.device,
+          imei: input.device.imei ?? null,
+          serialNumber: input.device.serialNumber ?? null,
+          color: input.device.color ?? null,
+          purchaseDate: input.device.purchaseDate ?? null,
+          condition: input.device.condition ?? null,
+          passcodeNote: input.device.passcodeNote ?? null,
+          accessories: input.device.accessories ?? [],
+        },
+        issue: {
+          problem: input.issue.problem,
+          details: input.issue.details ?? null,
+          diagnosis: input.issue.diagnosis ?? null,
+        },
+        assignedTechnician: input.assignedTechnician ?? null,
+        status: 'received',
+        statusHistory: [{ status: 'received', note: 'Job card created', at: now, by: admin._id }],
+        estimate: {
+          amount: input.estimate?.amount ?? null,
+          expectedDate: input.estimate?.expectedDate ?? null,
+          approved: null,
+          approvedAt: null,
+        },
+        parts,
+        labourCharge: roundMoney(input.labourCharge ?? 0),
+        advancePaid: roundMoney(input.advancePaid ?? 0),
+        notes: input.notes ?? null,
+        createdBy: admin._id,
+        updatedBy: admin._id,
+      });
+      break;
+    } catch (err) {
+      if (!explicitQueueNumber && isQueueDuplicateError(err) && attempt < maxAttempts - 1) {
+        continue;
+      }
+      throw err;
+    }
+  }
 
   const jobCode = formatRepairCode(job.jobNumber);
   await rememberBrandAndModels([{ category: job.device?.type, brand: job.device?.brand, model: job.device?.model }]);
@@ -312,31 +355,40 @@ export const createRepairJobFromInquiry = async (inquiryId, admin) => {
   const model = rest.join(' ') || '—';
 
   const jobNumber = await nextSequence(REPAIR_SEQUENCE);
-  const queueNumber = formatQueueNumber(await nextSequence(repairQueueSequenceKey()));
   const now = new Date();
 
-  const job = await RepairJob.create({
-    jobNumber,
-    queueNumber,
-    customerId: inquiry.customerId,
-    inquiryId: inquiry._id,
-    device: {
-      type: inquiry.service?.device === 'computer' ? 'computer' : 'mobile',
-      brand,
-      model,
-      condition: null,
-      accessories: [],
-    },
-    issue: {
-      problem: inquiry.service?.problem || 'Service request',
-      details: [inquiry.service?.details, inquiry.message].filter(Boolean).join('\n') || null,
-      diagnosis: null,
-    },
-    status: 'received',
-    statusHistory: [{ status: 'received', note: 'Created from customer service inquiry', at: now, by: admin._id }],
-    createdBy: admin._id,
-    updatedBy: admin._id,
-  });
+  let job;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const queueNumber = await allocateUniqueQueueNumber();
+    try {
+      job = await RepairJob.create({
+        jobNumber,
+        queueNumber,
+        customerId: inquiry.customerId,
+        inquiryId: inquiry._id,
+        device: {
+          type: inquiry.service?.device === 'computer' ? 'computer' : 'mobile',
+          brand,
+          model,
+          condition: null,
+          accessories: [],
+        },
+        issue: {
+          problem: inquiry.service?.problem || 'Service request',
+          details: [inquiry.service?.details, inquiry.message].filter(Boolean).join('\n') || null,
+          diagnosis: null,
+        },
+        status: 'received',
+        statusHistory: [{ status: 'received', note: 'Created from customer service inquiry', at: now, by: admin._id }],
+        createdBy: admin._id,
+        updatedBy: admin._id,
+      });
+      break;
+    } catch (err) {
+      if (isQueueDuplicateError(err) && attempt < 4) continue;
+      throw err;
+    }
+  }
 
   if (inquiry.status === 'new') {
     await Inquiry.updateOne({ _id: inquiry._id }, { $set: { status: 'contacted', updatedBy: admin._id } });
@@ -458,10 +510,18 @@ export const updateRepairJob = async (id, patch, admin) => {
   ];
   for (const field of topLevelFields) {
     if (patch[field] !== undefined) {
-      if (field === 'queueNumber' && job.queueNumber && !String(patch[field] ?? '').trim()) {
-        throw ApiError.unprocessable('Queue number is required and cannot be cleared', [
-          { field: 'queueNumber', message: 'Queue number is required' },
-        ]);
+      if (field === 'queueNumber') {
+        const nextQueue = String(patch[field] ?? '').trim();
+        if (job.queueNumber && !nextQueue) {
+          throw ApiError.unprocessable('Queue number is required and cannot be cleared', [
+            { field: 'queueNumber', message: 'Queue number is required' },
+          ]);
+        }
+        if (nextQueue && nextQueue.toLowerCase() !== String(job.queueNumber ?? '').toLowerCase()) {
+          await ensureQueueNumberAvailable(nextQueue, job._id);
+        }
+        job.queueNumber = nextQueue || null;
+        continue;
       }
       job[field] = patch[field];
     }
@@ -550,6 +610,7 @@ export const deleteRepairJob = async (id) => {
     job.images?.front?.fileId,
     job.images?.back?.fileId,
     job.images?.extra?.fileId,
+    ...(job.images?.extras ?? []).map((img) => img?.fileId),
   ]);
   return { deleted: true, jobCode: formatRepairCode(job.jobNumber) };
 };

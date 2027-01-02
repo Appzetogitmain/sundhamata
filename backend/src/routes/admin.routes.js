@@ -105,6 +105,10 @@ const repairImageParamsSchema = z.object({
   id: objectIdSchema,
   slot: z.enum(REPAIR_IMAGE_SLOTS),
 });
+const repairExtraImageParamsSchema = z.object({
+  id: objectIdSchema,
+  key: z.string().regex(/^[a-f0-9]{32}$/, 'Invalid image key'),
+});
 const catalogImageParamsSchema = z.object({
   id: objectIdSchema,
   slot: z.enum(PRODUCT_IMAGE_SLOTS),
@@ -422,6 +426,19 @@ export const createAdminRouter = () => {
     can(P.PURCHASES_WRITE),
     validate({ params: idParamsSchema, body: receivePartsSchema }),
     admin.receiveRepairParts
+  );
+  router.post(
+    '/repairs/:id/images/extras',
+    can(P.PURCHASES_WRITE),
+    validate({ params: idParamsSchema }),
+    rawImageUpload,
+    admin.uploadRepairExtraImage
+  );
+  router.delete(
+    '/repairs/:id/images/extras/:key',
+    can(P.PURCHASES_WRITE),
+    validate({ params: repairExtraImageParamsSchema }),
+    admin.deleteRepairExtraImage
   );
   router.post(
     '/repairs/:id/images/:slot',

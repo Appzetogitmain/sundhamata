@@ -55,7 +55,7 @@ export const AdminSidebar = ({
     { to: '/admin/customers', label: 'Customers', icon: Users },
     { to: '/admin/purchases', label: 'Sales', icon: ShoppingBag },
     { to: '/admin/orders', label: 'Orders', icon: ShoppingCart },
-    { to: '/admin/parts-messages', label: 'WhatsApp Parts', icon: MessageCircle },
+    { to: '/admin/parts-messages', label: 'WhatsApp Order', icon: MessageCircle },
     { to: '/admin/scan', label: 'Scan Coupon', icon: ScanLine },
     { to: '/admin/products', label: 'Products', icon: Package },
     {

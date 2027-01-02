@@ -80,7 +80,7 @@ const customerSchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     mobileVerifiedAt: { type: Date, default: null },
     lastLoginAt: { type: Date, default: null },
-    registrationSource: { type: String, enum: ['self', 'admin', 'seed'], default: 'self' },
+    registrationSource: { type: String, enum: ['self', 'admin', 'seed', 'walk_in'], default: 'self' },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin', default: null },
   },
   { timestamps: true }

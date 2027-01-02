@@ -9,6 +9,7 @@ import {
   TICKET_CATEGORY_LABELS,
 } from '../models/Ticket.js';
 import { getLoyaltyTier, pointsToRupees } from './loyalty.js';
+import { resolveProductHighlights } from './productHighlights.js';
 
 /** Date → "YYYY-MM-DD" (calendar dates are stored at 00:00 UTC) */
 const toDateOnly = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
@@ -406,6 +407,7 @@ export const serializeProduct = (p) => ({
   })(),
   shortDescription: p.shortDescription ?? null,
   highlights: p.highlights ?? [],
+  effectiveHighlights: resolveProductHighlights(p),
   variantPricing: (p.variantPricing ?? []).map((vp) => ({
     variant: vp.variant ?? '',
     color: vp.color ?? '',

@@ -1,6 +1,8 @@
 import { logger } from './logger.js';
-import { Inquiry, Purchase, nextSequence } from '../models/index.js';
+import { Counter, Inquiry, Purchase, RepairJob, nextSequence } from '../models/index.js';
 import { LEAD_SEQUENCE } from '../models/Inquiry.js';
+import { REPAIR_QUEUE_SEQUENCE } from '../models/RepairJob.js';
+import { formatQueueNumber } from '../services/repair.service.js';
 import { backfillVerifiedCustomers } from '../services/customerVerification.js';
 
 /**
@@ -27,6 +29,11 @@ export const runMigrations = async () => {
 
   // Lead serial numbers ("SM-001"): number leads sent before numbering existed, oldest first
   await backfillLeadNumbers();
+
+  // Repair queue numbers ("Q-01"): deduplicate legacy daily-resetting queue numbers and
+  // advance the global counter before enforcing the unique index.
+  await backfillUniqueRepairQueueNumbers();
+  await RepairJob.createIndexes();
 };
 
 export const backfillLeadNumbers = async () => {
@@ -41,4 +48,49 @@ export const backfillLeadNumbers = async () => {
     );
   }
   if (unnumbered.length) logger.info({ count: unnumbered.length }, 'Migration: numbered existing leads');
+};
+
+export const backfillUniqueRepairQueueNumbers = async () => {
+  const jobs = await RepairJob.find({}, { _id: 1, queueNumber: 1 })
+    .sort({ createdAt: 1, _id: 1 })
+    .lean();
+  if (!jobs.length) return;
+
+  const seen = new Set();
+  const toReassign = [];
+  let maxSeq = 0;
+
+  for (const job of jobs) {
+    const raw = typeof job.queueNumber === 'string' ? job.queueNumber.trim() : '';
+    const norm = raw.toLowerCase();
+    const match = /^q-(\d{1,9})$/i.exec(raw);
+    if (match) maxSeq = Math.max(maxSeq, Number(match[1]));
+
+    if (!raw || seen.has(norm)) {
+      toReassign.push(job._id);
+    } else {
+      seen.add(norm);
+    }
+  }
+
+  if (maxSeq > 0) {
+    await Counter.updateOne(
+      { _id: REPAIR_QUEUE_SEQUENCE },
+      { $max: { seq: maxSeq } },
+      { upsert: true }
+    );
+  }
+
+  for (const _id of toReassign) {
+    let candidate;
+    do {
+      candidate = formatQueueNumber(await nextSequence(REPAIR_QUEUE_SEQUENCE));
+    } while (seen.has(candidate.toLowerCase()));
+    seen.add(candidate.toLowerCase());
+    await RepairJob.collection.updateOne({ _id }, { $set: { queueNumber: candidate } });
+  }
+
+  if (toReassign.length) {
+    logger.info({ count: toReassign.length }, 'Migration: assigned unique global queue numbers to repair jobs');
+  }
 };

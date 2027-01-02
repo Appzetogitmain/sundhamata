@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ClipboardList,
   Clock,
   Copy,
   ExternalLink,
@@ -17,9 +18,11 @@ import {
   XCircle,
 } from 'lucide-react';
 import { BATCH_STATUS_META, adminPartsBatchService } from '../../../services/adminPartsBatchService';
+import { REPAIR_STATUS_META, adminRepairService } from '../../../services/adminRepairService';
 import { adminVendorService } from '../../../services/adminVendorService';
 import { formatDate, formatINR } from '../../../utils/formatters';
 import { useToast } from '../context/ToastContext';
+import { WhatsAppJobOrderModal } from '../components/WhatsAppJobOrderModal';
 
 const keyOfPart = (sourceType, sourceId, partId) => `${sourceType}:${sourceId}:${partId}`;
 
@@ -432,10 +435,46 @@ const BatchDetailModal = ({ batch, onClose, onCopy, onReceive }) => {
   );
 };
 
+const JOB_STATUS_FILTERS = [
+  { id: 'all', label: 'All Jobs' },
+  { id: 'active', label: 'Active Jobs' },
+  { id: 'received', label: 'Received' },
+  { id: 'approved', label: 'Approved' },
+  { id: 'repairing', label: 'Repairing' },
+  { id: 'ready', label: 'Ready' },
+];
+
+const summarizeJobParts = (parts = []) => {
+  let pending = 0;
+  let requested = 0;
+  let received = 0;
+  let self = 0;
+  for (const p of parts) {
+    if (p.source === 'vendor') {
+      if (p.status === 'pending') pending += 1;
+      else if (p.status === 'requested') requested += 1;
+      else if (p.status === 'received') received += 1;
+    } else {
+      self += 1;
+    }
+  }
+  return { total: parts.length, pending, requested, received, self };
+};
+
 export const PartsMessagesPage = () => {
   const { showSuccess, showError } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tab, setTab] = useState('pending'); // 'pending' | 'active' | 'history'
+  const [tab, setTab] = useState('jobs'); // 'jobs' | 'pending' | 'active' | 'history'
+  const [jobStatusFilter, setJobStatusFilter] = useState('active');
+  const [jobSearch, setJobSearch] = useState('');
+  const [jobPage, setJobPage] = useState(1);
+  const [jobsData, setJobsData] = useState(null);
+  const [selectedJobId, setSelectedJobId] = useState(null);
+  const openRepairParam = searchParams.get('openRepair');
+  const activeJobId = selectedJobId || openRepairParam || null;
+  const setActiveJobId = setSelectedJobId;
+
   const [sourceFilter, setSourceFilter] = useState('all'); // 'all' | 'repair' | 'refurbished'
   const [pendingData, setPendingData] = useState(null);
   const [selectedKeys, setSelectedKeys] = useState(new Set());
@@ -453,6 +492,38 @@ export const PartsMessagesPage = () => {
   const [viewingBatch, setViewingBatch] = useState(null);
   const [cancellingBatch, setCancellingBatch] = useState(null);
   const [copied, setCopied] = useState(false);
+
+  const closeJobModal = () => {
+    setSelectedJobId(null);
+    if (searchParams.get('openRepair')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('openRepair');
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    const timer = setTimeout(() => {
+      adminRepairService
+        .list({
+          status: jobStatusFilter,
+          search: jobSearch.trim() || undefined,
+          page: jobPage,
+          limit: 25,
+        })
+        .then((res) => {
+          if (active) setJobsData(res);
+        })
+        .catch((err) => {
+          if (active) showError('Error', err.message || 'Could not load repair jobs.');
+        });
+    }, jobSearch ? 220 : 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [jobStatusFilter, jobSearch, jobPage, reloadKey, showError]);
 
   useEffect(() => {
     let active = true;
@@ -649,9 +720,9 @@ export const PartsMessagesPage = () => {
             <MessageCircle className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-xl sm:text-2xl font-semibold text-stone-900 tracking-tight">WhatsApp Parts Orders</h1>
+            <h1 className="text-xl sm:text-2xl font-semibold text-stone-900 tracking-tight">WhatsApp Order</h1>
             <p className="text-xs text-stone-500 mt-0.5">
-              Combine pending spare parts from all active jobs into one WhatsApp message per vendor, and receive them in one click.
+              Open any repair job to view full details and add required spare parts, then send one combined WhatsApp order to a single vendor.
             </p>
           </div>
         </div>
@@ -674,6 +745,16 @@ export const PartsMessagesPage = () => {
 
       {/* KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button
+          type="button"
+          onClick={() => setTab('jobs')}
+          className="text-left bg-white rounded-xl border border-stone-200/80 p-4 shadow-2xs space-y-1 cursor-pointer hover:border-brand-300"
+        >
+          <p className="text-[11px] font-medium text-stone-500">Active Repair Jobs</p>
+          <p className="text-2xl font-semibold text-stone-900 tabular-nums">{jobsData?.counts?.active ?? 0}</p>
+          <p className="text-[10.5px] text-stone-400">Open any job to add spare parts</p>
+        </button>
+
         <button
           type="button"
           onClick={() => setTab('pending')}
@@ -705,19 +786,12 @@ export const PartsMessagesPage = () => {
           <p className="text-2xl font-semibold text-emerald-700 tabular-nums">{batchCounts.history ?? 0}</p>
           <p className="text-[10.5px] text-stone-400">Received, partial &amp; cancelled</p>
         </button>
-
-        <div className="bg-white rounded-xl border border-stone-200/80 p-4 shadow-2xs space-y-1">
-          <p className="text-[11px] font-medium text-stone-500">Refurbished Pending</p>
-          <p className="text-2xl font-semibold text-stone-900 tabular-nums">{pendingData?.counts?.refurbishedParts ?? 0}</p>
-          <p className="text-[10.5px] text-stone-400 tabular-nums">
-            {pendingData?.counts?.repairParts ?? 0} from repair jobs
-          </p>
-        </div>
       </div>
 
       {/* Tabs */}
       <div className="flex gap-1 border-b border-stone-200 overflow-x-auto">
         {[
+          { id: 'jobs', label: 'Jobs', badge: jobsData?.counts?.active },
           { id: 'pending', label: 'Pending Queue', badge: pendingData?.counts?.totalParts },
           { id: 'active', label: 'Active Batches', badge: batchCounts.active },
           { id: 'history', label: 'History', badge: batchCounts.history },
@@ -742,6 +816,208 @@ export const PartsMessagesPage = () => {
           );
         })}
       </div>
+
+      {/* Tab 0: Jobs (Open any job fully & add spare parts) */}
+      {tab === 'jobs' && (
+        <div className="space-y-3">
+          {pendingData?.counts?.totalParts > 0 && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-emerald-900">
+                <MessageCircle className="w-4 h-4 text-emerald-700 shrink-0" />
+                <span>
+                  <strong>{pendingData.counts.totalParts}</strong> pending vendor spare part{pendingData.counts.totalParts === 1 ? '' : 's'} across{' '}
+                  <strong>{pendingData.counts.totalJobs}</strong> job{pendingData.counts.totalJobs === 1 ? '' : 's'} ready to send in one WhatsApp message.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTab('pending')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shrink-0 cursor-pointer"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                Open Pending Queue →
+              </button>
+            </div>
+          )}
+
+          <div className="bg-white rounded-xl border border-stone-200/80 shadow-2xs overflow-hidden">
+            <div className="p-3 border-b border-stone-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {JOB_STATUS_FILTERS.map((f) => {
+                  const active = jobStatusFilter === f.id;
+                  const count = jobsData?.counts?.[f.id];
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        setJobStatusFilter(f.id);
+                        setJobPage(1);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                        active ? 'bg-stone-900 text-white' : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                      }`}
+                    >
+                      {f.label}
+                      {count !== undefined ? ` (${count})` : ''}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative w-full md:w-72">
+                <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={jobSearch}
+                  onChange={(e) => {
+                    setJobSearch(e.target.value);
+                    setJobPage(1);
+                  }}
+                  placeholder="Search REP-001, queue, customer, device, IMEI..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs border border-stone-300 rounded-lg focus:outline-hidden focus:border-brand-600"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              {!jobsData ? (
+                <div className="p-6 space-y-2.5">
+                  {[0, 1, 2].map((i) => (
+                    <div key={i} className="h-10 rounded-lg bg-stone-100 animate-pulse" />
+                  ))}
+                </div>
+              ) : (jobsData.items ?? []).length === 0 ? (
+                <div className="p-10 text-center space-y-2 text-xs">
+                  <ClipboardList className="w-8 h-8 text-stone-300 mx-auto" />
+                  <p className="font-semibold text-stone-800">No repair jobs found</p>
+                  <p className="text-stone-400">
+                    Create a job card under <Link to="/admin/services" className="text-brand-700 font-semibold hover:underline">Repairing &amp; Service</Link>, then open it here to add spare parts.
+                  </p>
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-stone-100 bg-stone-50/80 text-[10.5px] uppercase tracking-wider text-stone-500">
+                      <th className="py-2.5 px-4 font-semibold">Job #</th>
+                      <th className="py-2.5 px-4 font-semibold">Customer</th>
+                      <th className="py-2.5 px-4 font-semibold">Device &amp; Issue</th>
+                      <th className="py-2.5 px-4 font-semibold">Status</th>
+                      <th className="py-2.5 px-4 font-semibold">Spare Parts</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100">
+                    {jobsData.items.map((job) => {
+                      const sMeta = REPAIR_STATUS_META[job.status] ?? REPAIR_STATUS_META.received;
+                      const ps = summarizeJobParts(job.parts ?? []);
+                      return (
+                        <tr
+                          key={job.id}
+                          onClick={() => setActiveJobId(job.id)}
+                          className="hover:bg-emerald-50/35 cursor-pointer transition-colors"
+                        >
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span className="font-mono font-semibold text-brand-700 block">{job.jobCode}</span>
+                            <span className="text-[10.5px] text-stone-400 block">{formatDate(job.createdAt)}</span>
+                            {job.queueNumber && (
+                              <span className="text-[10px] font-mono text-stone-500 block">Q: {job.queueNumber}</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="font-medium text-stone-900 block">{job.customer?.name ?? '—'}</span>
+                            <span className="text-[10.5px] text-stone-500 tabular-nums">{job.customer?.mobile ?? ''}</span>
+                          </td>
+                          <td className="py-3 px-4 max-w-[280px]">
+                            <span className="font-medium text-stone-900 block truncate">
+                              {job.device?.brand} {job.device?.model !== '—' ? job.device?.model : ''}
+                            </span>
+                            <span className="text-[10.5px] text-stone-500 line-clamp-1">{job.issue?.problem}</span>
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            <span className={`inline-flex px-2 py-0.5 rounded-md border text-[10.5px] font-semibold ${sMeta.color}`}>
+                              {sMeta.label}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4">
+                            {ps.total === 0 ? (
+                              <span className="text-[11px] text-stone-400 italic">No parts yet</span>
+                            ) : (
+                              <div className="flex flex-wrap gap-1">
+                                {ps.pending > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-700 text-[10px] font-semibold">
+                                    {ps.pending} Pending
+                                  </span>
+                                )}
+                                {ps.requested > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-violet-50 border border-violet-200 text-violet-700 text-[10px] font-semibold">
+                                    {ps.requested} Requested
+                                  </span>
+                                )}
+                                {ps.received > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold">
+                                    {ps.received} Received
+                                  </span>
+                                )}
+                                {ps.self > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-stone-100 border border-stone-200 text-stone-600 text-[10px] font-semibold">
+                                    {ps.self} Self
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => setActiveJobId(job.id)}
+                              className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                                ps.total === 0 && job.status !== 'delivered' && job.status !== 'cancelled'
+                                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                  : 'border border-stone-200 bg-white hover:bg-stone-50 text-stone-700'
+                              }`}
+                            >
+                              {ps.total === 0 && job.status !== 'delivered' && job.status !== 'cancelled'
+                                ? 'Open & Add Parts'
+                                : 'Open Job'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            {jobsData?.pagination?.totalPages > 1 && (
+              <div className="px-4 py-2.5 border-t border-stone-100 bg-stone-50/60 flex items-center justify-between text-[11px] text-stone-600">
+                <span>
+                  Page <strong>{jobsData.pagination.page}</strong> of <strong>{jobsData.pagination.totalPages}</strong> ({jobsData.pagination.total} jobs)
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={jobPage <= 1}
+                    onClick={() => setJobPage((p) => Math.max(1, p - 1))}
+                    className="px-2.5 py-1 rounded-md border border-stone-200 bg-white hover:bg-stone-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    Prev
+                  </button>
+                  <button
+                    type="button"
+                    disabled={jobPage >= jobsData.pagination.totalPages}
+                    onClick={() => setJobPage((p) => p + 1)}
+                    className="px-2.5 py-1 rounded-md border border-stone-200 bg-white hover:bg-stone-50 disabled:opacity-40 cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Tab 1: Pending Queue */}
       {tab === 'pending' && (
@@ -787,7 +1063,7 @@ export const PartsMessagesPage = () => {
                 <MessageCircle className="w-8 h-8 text-stone-300 mx-auto" />
                 <p className="font-semibold text-stone-800">No pending vendor spare parts right now</p>
                 <p className="text-stone-400">
-                  Add spare parts marked <strong>Vendor</strong> on any Repair Job or Refurbished Phone, and they will gather here for one combined WhatsApp order.
+                  Open any job from the <button type="button" onClick={() => setTab('jobs')} className="text-brand-700 font-semibold hover:underline cursor-pointer">Jobs tab</button> to add spare parts marked <strong>Vendor</strong>, and they will gather here for one combined WhatsApp order.
                 </p>
               </div>
             )}
@@ -810,13 +1086,27 @@ export const PartsMessagesPage = () => {
                       ) : (
                         <Smartphone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       )}
-                      <Link
-                        to={linkOfSource(g.sourceType, g.sourceId)}
-                        onClick={(e) => e.stopPropagation()}
-                        className="font-mono font-bold text-brand-700 hover:underline shrink-0"
-                      >
-                        {g.refCode}
-                      </Link>
+                      {g.sourceType === 'repair' ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setActiveJobId(g.sourceId);
+                          }}
+                          className="font-mono font-bold text-brand-700 hover:underline shrink-0 cursor-pointer"
+                        >
+                          {g.refCode}
+                        </button>
+                      ) : (
+                        <Link
+                          to={linkOfSource(g.sourceType, g.sourceId)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-mono font-bold text-brand-700 hover:underline shrink-0"
+                        >
+                          {g.refCode}
+                        </Link>
+                      )}
                       <div className="min-w-0">
                         <span className="font-medium text-stone-900 truncate block">{g.deviceLabel}</span>
                         {g.customerName && (
@@ -824,7 +1114,18 @@ export const PartsMessagesPage = () => {
                         )}
                       </div>
                     </label>
-                    <span className="text-[10.5px] text-stone-400 shrink-0">{g.parts.length} part(s)</span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[10.5px] text-stone-400">{g.parts.length} part(s)</span>
+                      {g.sourceType === 'repair' && (
+                        <button
+                          type="button"
+                          onClick={() => setActiveJobId(g.sourceId)}
+                          className="px-2 py-0.5 rounded-md border border-stone-200 bg-white hover:bg-stone-100 text-[10.5px] font-semibold text-stone-700 cursor-pointer"
+                        >
+                          Open Job
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="divide-y divide-stone-100">
                     {g.parts.map((p) => {
@@ -1067,6 +1368,21 @@ export const PartsMessagesPage = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {activeJobId && (
+        <WhatsAppJobOrderModal
+          key={activeJobId}
+          jobId={activeJobId}
+          onClose={closeJobModal}
+          onSaved={(_updated, opts) => {
+            setReloadKey((k) => k + 1);
+            if (opts?.goToQueue) {
+              closeJobModal();
+              setTab('pending');
+            }
+          }}
+        />
       )}
 
       {receivingBatch && (
